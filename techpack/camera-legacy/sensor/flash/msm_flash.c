@@ -153,6 +153,7 @@ static int qcom_flash_torch_state;
  */
 static struct led_classdev *qcom_torch_led;
 static struct led_classdev *qcom_switch_led;
+static struct led_classdev *qcom_flash_led;
 
 /*
  * 手电筒看门狗：HAL 只负责“开”，收尾经常丢（退出相机时 0 不写回来），
@@ -227,10 +228,14 @@ static void qcom_flash_resolve_leds(void)
 		qcom_torch_led = qcom_flash_find_led("qcom,torch-source");
 	if (!qcom_switch_led)
 		qcom_switch_led = qcom_flash_find_led("qcom,switch-source");
+	/* 本机真实接到 LED 的是 flash-source(flash_0)，torch_0 通道不亮 */
+	if (!qcom_flash_led)
+		qcom_flash_led = qcom_flash_find_led("qcom,flash-source");
 
-	pr_info("torch led %s, switch led %s\n",
+	pr_info("torch led %s, switch led %s, flash led %s\n",
 		qcom_torch_led ? qcom_torch_led->name : "none",
-		qcom_switch_led ? qcom_switch_led->name : "none");
+		qcom_switch_led ? qcom_switch_led->name : "none",
+		qcom_flash_led ? qcom_flash_led->name : "none");
 }
 
 static void qcom_flash_led_set(int on)
@@ -254,6 +259,8 @@ static void qcom_flash_led_set(int on)
 		led_set_brightness(qcom_torch_led, LED_OFF);
 		if (qcom_switch_led)
 			led_set_brightness(qcom_switch_led, LED_OFF);
+		if (qcom_flash_led)
+			led_set_brightness(qcom_flash_led, LED_OFF);
 		pr_info("torch off via led_classdev %s\n", qcom_torch_led->name);
 		return;
 	}
@@ -281,9 +288,15 @@ static void qcom_flash_led_set(int on)
 			led_set_brightness(qcom_switch_led, LED_OFF);
 	}
 	led_set_brightness(qcom_torch_led, level);
+	/* 本机 torch_0 没接灯，flash_0 才是物理通道：开灯时一起点亮，
+	   亮度取 40%（flash_0 max=1000 -> 400），实测足够亮且不刺眼。 */
+	if (qcom_flash_led)
+		led_set_brightness(qcom_flash_led,
+				   qcom_flash_led->max_brightness * 2 / 5);
 
-	pr_info("torch level %d -> brightness %d (max %d)\n",
-		on, level, qcom_torch_led->max_brightness);
+	pr_info("torch level %d -> brightness %d (max %d), flash %s\n",
+		on, level, qcom_torch_led->max_brightness,
+		qcom_flash_led ? qcom_flash_led->name : "none");
 }
 
 static void qcom_flash_off_work_fn(struct work_struct *work)
