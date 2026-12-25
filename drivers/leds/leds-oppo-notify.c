@@ -123,7 +123,7 @@ static ssize_t blink_store(struct device *dev, struct device_attribute *attr,
 			return count;
 		}
 		blinking = false;
-		del_timer_sync(&blink_timer);
+		timer_delete_sync(&blink_timer);
 		white_brightness_set(&white_led, LED_OFF);
 	}
 	pr_info("oppo_notify: blink <- %ld\n", val);
@@ -230,12 +230,12 @@ static void charging_led_update(void)
 	if (!online) {
 		charge_breathing = false;
 		blinking = false;
-		del_timer_sync(&blink_timer);
+		timer_delete_sync(&blink_timer);
 		white_brightness_set(&white_led, LED_OFF);
 	} else if (capacity >= 100) {
 		charge_breathing = true;
 		blinking = false;
-		del_timer_sync(&blink_timer);
+		timer_delete_sync(&blink_timer);
 		white_brightness_set(&white_led, white_led.max_brightness);
 	} else {
 		charge_breathing = true;
@@ -340,7 +340,7 @@ static void __exit oppo_notify_exit(void)
 	cancel_work_sync(&charge_work);
 	cancel_work_sync(&blink_work);
 	blinking = false;
-	del_timer_sync(&blink_timer);
+	timer_delete_sync(&blink_timer);
 	if (batt_psy)
 		power_supply_unreg_notifier(&psy_nb);
 	if (notify_parent) {
