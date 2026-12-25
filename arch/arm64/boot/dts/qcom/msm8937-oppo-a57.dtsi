@@ -205,19 +205,6 @@
 			 */
 			max-reason = <5>;
 		};
-
-		/*
-		 * A57 persistent boot log: 4 MiB at boot partition offset 0x3C00000
-		 * (physical 0x83c00000 assumed since boot starts at 0x8000000).
-		 * Actually described as a named reserved region so the driver can
-		 * ioremap it; its backing is the boot partition tail written by
-		 * the bootloader/flash tool.
-		 */
-		a57_persist_log: a57-persist-log@83c00000 {
-			compatible = "oppo,a57-persist-log";
-			reg = <0x0 0x83c00000 0x0 0x400000>;
-			no-map;
-		};
 	};
 };
 
