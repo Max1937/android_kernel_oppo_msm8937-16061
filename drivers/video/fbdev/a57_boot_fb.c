@@ -72,7 +72,7 @@ static int __init a57_fb_init(void)
 	}
 	info->par = NULL;
 	info->fbops = &a57_fb_ops;
-	info->flags = FBINFO_FLAG_DEFAULT | FBINFO_VIRTFB;
+	info->flags = FBINFO_VIRTFB;
 	info->pseudo_palette = (void *)(info + 1);
 
 	info->var.xres = A57_FB_WIDTH;
@@ -80,10 +80,10 @@ static int __init a57_fb_init(void)
 	info->var.xres_virtual = A57_FB_WIDTH;
 	info->var.yres_virtual = A57_FB_HEIGHT;
 	info->var.bits_per_pixel = 24;
-	info->var.red   = { .offset = 16, .length = 8, .msb_right = 0 };
-	info->var.green = { .offset = 8,  .length = 8, .msb_right = 0 };
-	info->var.blue  = { .offset = 0,  .length = 8, .msb_right = 0 };
-	info->var.transp = { .offset = 0, .length = 0, .msb_right = 0 };
+	info->var.red.offset   = 16; info->var.red.length   = 8; info->var.red.msb_right   = 0;
+	info->var.green.offset = 8;  info->var.green.length = 8; info->var.green.msb_right = 0;
+	info->var.blue.offset  = 0;  info->var.blue.length  = 8; info->var.blue.msb_right  = 0;
+	info->var.transp.offset = 0; info->var.transp.length = 0; info->var.transp.msb_right = 0;
 	info->var.pixclock = 0;
 	info->var.left_margin = 0;
 	info->var.right_margin = 0;
