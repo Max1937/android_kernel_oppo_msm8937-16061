@@ -204,7 +204,7 @@ jobs:
       - name: 编译内核
         run: |
           set -euo pipefail
-          export KBUILD_BUILD_USER="XuexGao"
+          export KBUILD_BUILD_USER="XuexGao&Max193"
           export KBUILD_BUILD_HOST="localhost"
           export KBUILD_BUILD_TIMESTAMP="$(date -u +'%a %d %b %Y %H:%M:%S UTC')"
 
