@@ -95,3 +95,8 @@ config OPPO_DIAG_PANIC
 	  4.9 内核覆盖 console 区 —— 结果就是黑屏且日志全空，无从定位。
 
 	  这是诊断工具，日常内核不要开。
+
+config A57_ION_COMPAT
+	bool "A57 pre-4.12 ION ABI compatibility"
+	default y
+	depends on DMA_HEAP
