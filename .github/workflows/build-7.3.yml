@@ -1,0 +1,586 @@
+name: Build 7.3 Kernel
+
+# 构建 Android Common Kernel (ACK) android18-7.3 —— Linux 7.3.0。
+#
+# 基线来源：
+#   https://github.com/aosp-mirror-neo/kernel_common  分支 android18-7.3
+#   VERSION 7 / PATCHLEVEL 3 / SUBLEVEL 0
+#
+# 为什么不是官方 googlesource：本机/CI 网络下 android.googlesource.com
+# 的 443 不通；GitHub 上的 aosp-mirror/kernel_common 停更于 2025-11-19
+# 且没有 android18 分支。aosp-mirror-neo 同步到 2026-12，带该分支。
+#
+# 本 workflow 只做一件事：把 ACK 7.3 基线本身编出来，产出
+# Image / Image.gz / DTB，作为后续 OPPO 板级移植的对照基准。
+#
+# ⚠️ 现阶段的定位（和 6.12 分支一样，但更早期）：
+#   · 这个内核**还不能刷进 OPPO 手机启动**。
+#   · OPPO 板级定制（msm8953-oppo-*.dts、msm8953-oppo_defconfig、
+#     panel-oppo-*、oppo bq27541 电量计、vooc、drivers/gpu/msm）
+#     在 6.12-test 上经过 139 次提交 / 26 轮真机 bring-up 才稳定，
+#     尚未移植到 7.3。没有它们，出来的 Image 只能证明"7.3 源码
+#     本身能编过"，不能启动。
+#
+# 工具链用 GCC：ACK 的 GKI 配置面向 clang，但我们不用 LTO/CFI
+# 那些 clang-only 特性，GCC 够用且 runner 上现成。
+
+on:
+  workflow_dispatch:
+    inputs:
+      device:
+        description: '机型'
+        required: false
+        default: 'r9s'
+        type: choice
+        options:
+          - r9s
+          - a57
+      defconfig:
+        description: '要构建的 defconfig'
+        required: false
+        default: 'msm8953-oppo_defconfig'
+        type: choice
+        options:
+          - msm8953-oppo_defconfig
+          - msm8937-oppo_defconfig
+          - gki_defconfig
+          - defconfig
+      diag:
+        description: '诊断内核（挂死自动转 panic + initcall_debug，只为抓日志）'
+        required: false
+        type: boolean
+        default: false
+      screen:
+        description: '屏幕控制台诊断（关 MDSS，simplefb+fbcon 把日志画在屏幕上）'
+        required: false
+        type: boolean
+        default: false
+      twrp:
+        description: 'TWRP 内核（不强制 panic；配合 TWRP ramdisk 重打包成 boot.img）'
+        required: false
+        type: boolean
+        default: false
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    env:
+      # ---- ccache：让第二次及以后的构建快很多 ----
+      # 内核编译有 ~3000 个目标文件，全量约 30 分钟。
+      # 打开 ccache 后，只重编改动的文件，通常能压到 5~10 分钟。
+      CCACHE_COMPRESS: '1'
+      CCACHE_COMPRESSLEVEL: '6'
+      # 源码路径在 runner 上是固定的，但为保险仍放开目录名参与哈希
+      CCACHE_NOHASHDIR: '1'
+      # 时间宏不参与哈希：KBUILD_BUILD_TIMESTAMP 每次都变，不放开会全部 miss
+      CCACHE_SLOPPINESS: 'time_macros,include_file_mtime,include_file_ctime'
+      CCACHE_MAXSIZE: '3G'
+    steps:
+      - name: 检出源码
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
+      - name: 安装编译依赖
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          # libdw-dev 是 scripts/gendwarfksyms 需要的（GKI 的 CFI 用）。
+          # 在 7.3 上缺它会在 scripts 阶段直接 fatal error:
+          #   gendwarfksyms.h:6:10: fatal error: dwarf.h: No such file
+          sudo apt-get install -y -qq \
+            build-essential bc bison flex \
+            gcc-aarch64-linux-gnu \
+            libssl-dev libelf-dev libdw-dev \
+            device-tree-compiler ccache \
+            python3 rsync cpio kmod zstd zip xz-utils
+
+      - name: 工具链版本
+        run: |
+          set -euo pipefail
+          aarch64-linux-gnu-gcc --version | head -1
+          make --version | head -1
+          ccache --version | head -1
+
+      - name: CCache 缓存
+        uses: hendrikmuhs/ccache-action@v1.2
+        with:
+          # key 精确到 defconfig：不同 config 的目标文件不能混用，
+          # 否则编译器参数不同会让 ccache 命中率虚高但结果不可靠。
+          key: kernel73-${{ inputs.defconfig || 'gki_defconfig' }}-${{ github.ref_name }}
+          restore-keys: |
+            kernel73-${{ inputs.defconfig || 'gki_defconfig' }}-${{ github.ref_name }}-
+            kernel73-${{ inputs.defconfig || 'gki_defconfig' }}-
+            kernel73-
+          # 3G：全量对象约 1.5~2G，留出余量后第二次构建基本能全命中
+          max-size: 3G
+
+      - name: 配置内核
+        run: |
+          set -euo pipefail
+          CFG="${{ inputs.defconfig || 'msm8953-oppo_defconfig' }}"
+          DEV="${{ inputs.device || 'r9s' }}"
+          if [ ! -f "arch/arm64/configs/$CFG" ]; then
+            echo "::error::找不到 defconfig: arch/arm64/configs/$CFG"
+            echo "可用的 defconfig："
+            ls arch/arm64/configs/
+            exit 1
+          fi
+          # 机型与 defconfig 必须一致，否则会做出一个"配置是 R9s、dtb 是 A57"
+          # 或者反过来 的坏包 —— 这种包刷进去只会卡 logo 且没有日志。
+          case "$DEV" in
+            r9s) WANT_CFG=msm8953-oppo_defconfig
+                 WANT_DTBS="msm8953-oppo-r9s.dtb msm8953-oppo-r9sk.dtb" ;;
+            a57) WANT_CFG=msm8937-oppo_defconfig
+                 WANT_DTBS="msm8937-oppo-a57.dtb" ;;
+            *) echo "::error::未知机型 $DEV"; exit 1 ;;
+          esac
+          if [ "$CFG" != "$WANT_CFG" ] && [ "$CFG" != "gki_defconfig" ] && [ "$CFG" != "defconfig" ]; then
+            echo "::error::机型 $DEV 应该用 $WANT_CFG，但选的是 $CFG"
+            exit 1
+          fi
+          echo "CFG=${CFG}" >> "$GITHUB_ENV"
+          echo "DEV=${DEV}" >> "$GITHUB_ENV"
+          echo "OPPO_DTBS=${WANT_DTBS}" >> "$GITHUB_ENV"
+          echo "=== 机型 ${DEV}：defconfig=${CFG}，dtb = ${WANT_DTBS} ==="
+
+          # ---- 诊断内核 ----
+          # 这台设备没有串口，ramoops 是唯一日志通道，而 record 区只在
+          # panic/oops 时写入。挂死时什么都不写 → 表现为黑屏 + /sys/fs/pstore 全空。
+          # oppo-diag.config 把各种挂死都转成 panic，并开 initcall_debug。
+          FRAG_ARGS=()
+          if [ "${{ inputs.twrp }}" = "true" ]; then
+            if [ ! -f "arch/arm64/configs/oppo-twrp.config" ]; then
+              echo "::error::twrp 模式需要 arch/arm64/configs/oppo-twrp.config"
+              exit 1
+            fi
+            FRAG_ARGS=(oppo-twrp.config)
+            echo "=== TWRP 模式：合并 oppo-twrp.config ==="
+          elif [ "${{ inputs.screen }}" = "true" ]; then
+            if [ ! -f "arch/arm64/configs/oppo-screen.config" ]; then
+              echo "::error::screen 模式需要 arch/arm64/configs/oppo-screen.config"
+              exit 1
+            fi
+            FRAG_ARGS=(oppo-screen.config)
+            echo "=== 屏幕控制台模式：合并 oppo-screen.config ==="
+          elif [ "${{ inputs.diag }}" = "true" ]; then
+            if [ ! -f "arch/arm64/configs/oppo-diag.config" ]; then
+              echo "::error::diag 模式需要 arch/arm64/configs/oppo-diag.config"
+              exit 1
+            fi
+            FRAG_ARGS=(oppo-diag.config)
+            echo "=== 诊断模式：合并 oppo-diag.config ==="
+          fi
+
+          # kbuild 支持把多个 config 文件一次交给 make：
+          # 主 defconfig 在前，片段在后（片段里的值优先）。
+          make ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- "$CFG" "${FRAG_ARGS[@]}"
+
+          # ---- 必须关掉 CONFIG_HEADERS_INSTALL ----
+          #
+          # ACK 7.3 里有 15 个 uapi 头缺少 "WITH Linux-syscall-note"
+          # （batman_adv.h / bpfilter.h / ion.h / virtio_*.h 等）。
+          # HEADERS_INSTALL=y 会让 archprepare 依赖 headers 目标，
+          # 于是 scripts/headers_install.sh 的 SPDX 校验必然失败：
+          #   error: include/uapi/linux/bpfilter.h: missing
+          #          "WITH Linux-syscall-note" for SPDX-License-Identifier
+          # 这些是上游文件自己的问题，不是本仓库引入的。
+          # 编译内核不需要安装 uapi 头文件，直接关掉。
+          ./scripts/config --file .config -d HEADERS_INSTALL
+          make ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- olddefconfig
+
+          echo "--- 关键配置确认 ---"
+          grep -E '^CONFIG_(HEADERS_INSTALL|ARCH_HAS_DMA_OPS|MODULES|PSTORE)=' .config || true
+          grep -E '^CONFIG_ARM64_VA_BITS' .config || true
+
+      - name: 编译内核
+        run: |
+          set -euo pipefail
+          export KBUILD_BUILD_USER="XuexGao"
+          export KBUILD_BUILD_HOST="localhost"
+          export KBUILD_BUILD_TIMESTAMP="$(date -u +'%a %d %b %Y %H:%M:%S UTC')"
+
+          # CC="ccache gcc" 与 CROSS_COMPILE 一起给出，
+          # 内核的 cc-option 探测才能正常走。
+          make ARCH=arm64 \
+            CC="ccache aarch64-linux-gnu-gcc" \
+            CROSS_COMPILE=aarch64-linux-gnu- \
+            -j"$(nproc)" dtbs 2>&1 | tee build.log
+
+          make ARCH=arm64 \
+            CC="ccache aarch64-linux-gnu-gcc" \
+            CROSS_COMPILE=aarch64-linux-gnu- \
+            -j"$(nproc)" Image.gz 2>&1 | tee -a build.log
+
+          # Image.gz-dtb：Image.gz + 本机型 dtb 的拼接体。
+          # 必须排在 dtbs 之后（Makefile 里 CAF_DTB_OBJS 依赖它）。
+          # OPPO_VARIANT 决定拼哪些 dtb：
+          #   a57 -> msm8937-oppo-a57.dtb
+          #   其它 -> msm8953-oppo-{r9s,r9sk}.dtb
+          # 若用 find 全树拼会把 400+ 个其它厂商的 dtb 一起塞进去。
+          make ARCH=arm64 \
+            CC="ccache aarch64-linux-gnu-gcc" \
+            CROSS_COMPILE=aarch64-linux-gnu- \
+            OPPO_VARIANT="${DEV}" \
+            Image.gz-dtb 2>&1 | tee -a build.log
+
+          echo "::group::CCache 统计"
+          ccache -s || true
+          echo "::endgroup::"
+
+          test -f arch/arm64/boot/Image.gz || {
+            echo "::error::未产出 Image.gz"
+            exit 1
+          }
+          test -f arch/arm64/boot/Image.gz-dtb || {
+            echo "::error::未产出 Image.gz-dtb"
+            exit 1
+          }
+
+      - name: 产物自检
+        run: |
+          set -euo pipefail
+          echo "=== 内核版本 ==="
+          KREL="$(make -s ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- kernelrelease)"
+          echo "kernelrelease = ${KREL}"
+          case "$KREL" in
+            7.3.*) echo "  OK   版本为 7.3.x" ;;
+            *) echo "::error::版本不是 7.3.x，实际为 ${KREL}"; exit 1 ;;
+          esac
+          echo "${KREL}" > /tmp/krel.txt
+
+          echo "=== 内核产物 ==="
+          ls -lh arch/arm64/boot/Image.gz
+          gzip -dc arch/arm64/boot/Image.gz > /tmp/Image.raw
+          IMG=$(stat -c %s /tmp/Image.raw)
+          echo "Image(解压后) = ${IMG} bytes ($((IMG / 1024 / 1024)) MiB)"
+
+          echo "=== 版本字符串确实编进了内核 ==="
+          if strings -a /tmp/Image.raw | grep -q "Linux version ${KREL}"; then
+            echo "  OK   Image 内含 'Linux version ${KREL}'"
+          else
+            echo "::warning::未在 Image 中找到版本串（可能是压缩/分段原因）"
+          fi
+
+          echo "=== OPPO 设备树产物 ==="
+          # 只关心本次机型；其余 400+ 个 dtb 是 ACK 带进来的其它厂商
+          # 机型（小米 / 摩托罗拉 / 其它高通平台），不会进刷机包。
+          for d in $OPPO_DTBS; do
+            F="arch/arm64/boot/dts/qcom/$d"
+            if [ -f "$F" ]; then
+              echo "  OK   $d ($(stat -c %s "$F") bytes)"
+            else
+              echo "::error::缺少 $F"
+              exit 1
+            fi
+          done
+
+          echo "=== 其他 MSM8953/8937 DTB（仅列出，不进包）==="
+          ls arch/arm64/boot/dts/qcom/ 2>/dev/null | grep -E '^msm8953-|^msm8937-' \
+            | grep -vE 'msm(8953|8937)-oppo-' || true
+
+          echo "=== Image.gz-dtb 自检（只应含本机型的 dtb）==="
+          EXPECTED_DTB_COUNT="$(echo $OPPO_DTBS | wc -w)"
+          export EXPECTED_DTB_COUNT
+          python3 - <<'PYDTB'
+          import sys
+          import os
+          want = int(os.environ["EXPECTED_DTB_COUNT"])
+          data = open("arch/arm64/boot/Image.gz-dtb", "rb").read()
+          assert data[:3] == b"\x1f\x8b\x08", "Image.gz-dtb 开头不是 gzip 流"
+          cnt = 0
+          pos = 0
+          while True:
+              pos = data.find(b"\xd0\x0d\xfe\xed", pos)
+              if pos < 0:
+                  break
+              cnt += 1
+              pos += 4
+          print(f"  Image.gz-dtb 内含 {cnt} 个 dtb")
+          assert cnt == want, f"期望 {want} 个 dtb，实际 {cnt}"
+          PYDTB
+
+          echo "=== 内嵌 .config 可提取（IKCONFIG）==="
+          grep -E '^CONFIG_IKCONFIG' .config || true
+
+          # ---- 机型专项自检 ----
+          # Kconfig 里写了的符号不一定真的生效（依赖不满足时会被静默丢弃），
+          # 所以这里逐项断言。R9s 与 A57 的平台层完全不同：
+          #   R9s  MSM8953 -> MSM_GCC_8953 / PINCTRL_MSM8953
+          #   A57  MSM8940 -> MSM_GCC_8917 / PINCTRL_MSM8917 / INTERCONNECT_QCOM_MSM8937
+          #
+          # 注意 -screen / -twrp 模式会**故意**关掉 DRM_MSM（compare 实验：
+          # 用 simplefb+fbcon 把日志画在屏幕上），那时 DRM 相关的断言必须跳过，
+          # 否则好好的诊断构建会被判失败。机型/平台类的断言在这些模式下照样要过。
+          DRM_EXPECT=y
+          if [ "${{ inputs.twrp }}" = "true" ] || [ "${{ inputs.screen }}" = "true" ]; then
+            DRM_EXPECT=n
+          fi
+          echo "DRM_EXPECT=${DRM_EXPECT}"
+
+          if [ "${DEV}" = "a57" ]; then
+            echo "=== A57 专项自检 ==="
+            fail=0
+            # 与 DRM 无关、任何模式下都必须成立
+            for pair in "CONFIG_MSM_GCC_8917=y" \
+                        "CONFIG_PINCTRL_MSM8917=y" \
+                        "CONFIG_INTERCONNECT_QCOM_MSM8937=y" \
+                        "CONFIG_REGULATOR_QCOM_SMD_RPM=y" \
+                        "CONFIG_QCOM_CLK_SMD_RPM=y" \
+                        "CONFIG_BACKLIGHT_LED=y" \
+                        "CONFIG_MFD_TI_LMU=y" \
+                        "CONFIG_LEDS_LM3697=y" \
+                        "CONFIG_LEDS_TI_LMU_COMMON=y" \
+                        "CONFIG_TOUCHSCREEN_GOODIX=y" \
+                        "CONFIG_INPUT_FPC1020=y" \
+                        "CONFIG_MACH_OPPO=y" \
+                        "CONFIG_MACH_OPPO_MSM8937=y" \
+                        "CONFIG_MACH_16061=y" \
+                        "CONFIG_OPPO_DEVICE_INFO=y" \
+                        "CONFIG_SQUASHFS=y" \
+                        "CONFIG_PSTORE_RAM=y" \
+                        "CONFIG_SECURITY_SELINUX=y" \
+                        "CONFIG_BLK_DEV_DM=y" \
+                        "CONFIG_DM_VERITY=y"; do
+              grep -qxF "$pair" .config && echo "  OK   $pair" || { echo "  MISS $pair"; fail=1; }
+            done
+            # DRM 链路：正常构建必须全在；-screen/-twrp 必须全关
+            if [ "$DRM_EXPECT" = "y" ]; then
+              for pair in "CONFIG_DRM_MSM=y" \
+                          "CONFIG_DRM_MSM_DSI=y" \
+                          "CONFIG_DRM_MSM_DSI_28NM_PHY=y" \
+                          "CONFIG_DRM_MSM_MDP5=y" \
+                          "CONFIG_DRM_PANEL_OPPO_A57_HX8394F=y" \
+                          "CONFIG_DRM_PANEL_OPPO_A57_NT35521S=y"; do
+                grep -qxF "$pair" .config && echo "  OK   $pair" || { echo "  MISS $pair"; fail=1; }
+              done
+              # A57 的 HX8394F/NT35521S 是 VIDEO 模式面板，与 R9s 的 CMD 面板不同，
+              # 这里只确认 DRM 面板框架本身在。
+              grep -qE '^CONFIG_DRM_PANEL=y' .config \
+                && echo "  OK   DRM_PANEL=y" || { echo "  MISS DRM_PANEL"; fail=1; }
+            else
+              grep -qE '^# CONFIG_DRM_MSM is not set' .config \
+                && echo "  OK   DRM_MSM 已关闭（-screen/-twrp）" \
+                || { echo "  MISS DRM_MSM 应关闭"; fail=1; }
+            fi
+            [ "$fail" = 0 ] || { echo "::error::A57 专项项未生效"; exit 1; }
+          else
+            echo "=== R9s 专项自检 ==="
+            fail=0
+            for pair in "CONFIG_MSM_GCC_8953=y" \
+                        "CONFIG_PINCTRL_MSM8953=y" \
+                        "CONFIG_LEDS_LM3697=y" \
+                        "CONFIG_MACH_OPPO_MSM8953=y" \
+                        "CONFIG_MACH_16017=y" \
+                        "CONFIG_MACH_16027=y" \
+                        "CONFIG_OPPO_DEVICE_INFO=y"; do
+              grep -qxF "$pair" .config && echo "  OK   $pair" || { echo "  MISS $pair"; fail=1; }
+            done
+            if [ "$DRM_EXPECT" = "y" ]; then
+              for pair in "CONFIG_DRM_PANEL_OPPO_EA8064=y" \
+                          "CONFIG_DRM_PANEL_JDI_R63452=y"; do
+                grep -qxF "$pair" .config && echo "  OK   $pair" || { echo "  MISS $pair"; fail=1; }
+              done
+            else
+              grep -qE '^# CONFIG_DRM_MSM is not set' .config \
+                && echo "  OK   DRM_MSM 已关闭（-screen/-twrp）" \
+                || { echo "  MISS DRM_MSM 应关闭"; fail=1; }
+            fi
+            [ "$fail" = 0 ] || { echo "::error::R9s 专项项未生效"; exit 1; }
+          fi
+
+          if [ "${{ inputs.twrp }}" = "true" ]; then
+            echo "=== TWRP 内核自检 ==="
+            fail=0
+            for pair in "CONFIG_VT=y" \
+                        "CONFIG_VT_CONSOLE=y" \
+                        "CONFIG_FB=y" \
+                        "CONFIG_FB_SIMPLE=y" \
+                        "CONFIG_FRAMEBUFFER_CONSOLE=y" \
+                        "CONFIG_CMDLINE_EXTEND=y" \
+                        "CONFIG_USB_GADGET=y" \
+                        "CONFIG_USB_CONFIGFS_F_FS=y" \
+                        "CONFIG_USB_F_FS=y" \
+                        "CONFIG_ANDROID_USB_CONFIGFS_UEVENT=y" \
+                        "CONFIG_ANDROID_BINDERFS=y" \
+                        "CONFIG_MMC_SDHCI_MSM=y"; do
+              grep -qxF "$pair" .config && echo "  OK   $pair" || { echo "  MISS $pair"; fail=1; }
+            done
+            grep -qE '^# CONFIG_DRM_MSM is not set' .config \
+              && echo "  OK   DRM_MSM 已关闭" || { echo "  MISS DRM_MSM 已关闭"; fail=1; }
+            grep -qE '^# CONFIG_OPPO_DIAG_PANIC is not set' .config \
+              && echo "  OK   OPPO_DIAG_PANIC 未开启（TWRP 不能被定时 panic 打死）" \
+              || { echo "  MISS OPPO_DIAG_PANIC 应为关闭"; fail=1; }
+            grep -qE '^CONFIG_CMDLINE=".*console=tty0' .config \
+              && echo "  OK   CMDLINE 含 console=tty0" || { echo "  MISS CMDLINE 含 console=tty0"; fail=1; }
+            grep -qE '^CONFIG_CMDLINE=".*oppo_diag_panic' .config \
+              && { echo "  MISS CMDLINE 不该含 oppo_diag_panic"; fail=1; } \
+              || echo "  OK   CMDLINE 不含 oppo_diag_panic"
+            [ "$fail" = 0 ] || { echo "::error::TWRP 内核项未生效"; exit 1; }
+          fi
+
+          if [ "${{ inputs.screen }}" = "true" ]; then
+            echo "=== 屏幕控制台自检 ==="
+            fail=0
+            for pair in "CONFIG_VT=y" \
+                        "CONFIG_VT_CONSOLE=y" \
+                        "CONFIG_FB=y" \
+                        "CONFIG_FB_SIMPLE=y" \
+                        "CONFIG_FRAMEBUFFER_CONSOLE=y" \
+                        "CONFIG_OPPO_DIAG_PANIC=y" \
+                        "CONFIG_CMDLINE_EXTEND=y"; do
+              grep -qxF "$pair" .config && echo "  OK   $pair" || { echo "  MISS $pair"; fail=1; }
+            done
+            grep -qE '^# CONFIG_DRM_MSM is not set' .config \
+              && echo "  OK   DRM_MSM 已关闭" || { echo "  MISS DRM_MSM 已关闭"; fail=1; }
+            grep -qE '^CONFIG_CMDLINE=".*console=tty0' .config \
+              && echo "  OK   CMDLINE 含 console=tty0" || { echo "  MISS CMDLINE 含 console=tty0"; fail=1; }
+            [ "$fail" = 0 ] || { echo "::error::屏幕控制台项未生效"; exit 1; }
+          fi
+
+          if [ "${{ inputs.diag }}" = "true" ]; then
+            echo "=== 诊断内核自检：挂死必须能转成 panic ==="
+            fail=0
+            for pair in "CONFIG_PANIC_ON_OOPS=y" \
+                        "CONFIG_DETECT_HUNG_TASK=y" \
+                        "CONFIG_BOOTPARAM_HUNG_TASK_PANIC=1" \
+                        "CONFIG_SOFTLOCKUP_DETECTOR=y" \
+                        "CONFIG_BOOTPARAM_SOFTLOCKUP_PANIC=1" \
+                        "CONFIG_HARDLOCKUP_DETECTOR=y" \
+                        "CONFIG_BOOTPARAM_HARDLOCKUP_PANIC=y" \
+                        "CONFIG_OPPO_DIAG_PANIC=y" \
+                        "CONFIG_CMDLINE_EXTEND=y"; do
+              grep -qxF "$pair" .config && echo "  OK   $pair" || { echo "  MISS $pair"; fail=1; }
+            done
+            grep -qE '^CONFIG_CMDLINE=".*initcall_debug' .config \
+              && echo "  OK   CMDLINE 含 initcall_debug" \
+              || { echo "  MISS CMDLINE 含 initcall_debug"; fail=1; }
+            grep -qE '^CONFIG_CMDLINE=".*oppo_diag_panic\.seconds=' .config \
+              && echo "  OK   CMDLINE 含 oppo_diag_panic.seconds" \
+              || { echo "  MISS CMDLINE 含 oppo_diag_panic.seconds"; fail=1; }
+            [ "$fail" = 0 ] || { echo "::error::诊断项未生效"; exit 1; }
+          fi
+
+      - name: 准备产物（只放 OPPO 机型）
+        run: |
+          set -euo pipefail
+          KREL="$(cat /tmp/krel.txt)"
+          DATE="$(date +'%Y%m%d')"
+          CFG="${CFG}"
+
+          mkdir -p out
+          cp arch/arm64/boot/Image.gz out/Image.gz
+          cp arch/arm64/boot/Image.gz-dtb out/Image.gz-dtb
+          gzip -dc arch/arm64/boot/Image.gz > out/Image
+
+          # 只放本次机型 —— 其它 400+ 个 dtb 全是 ACK 里的
+          # 小米/摩托罗拉等其它厂商机型，跟 OPPO 无关，不进包。
+          #
+          # ids 文件名带上机型前缀：R9s 用 msm8953-oppo-dtb-ids.txt（保持
+          # 与原产物一致），A57 用 msm8937-oppo-dtb-ids.txt。
+          if [ "${DEV}" = "a57" ]; then
+            DTB_IDS="msm8937-oppo-dtb-ids.txt"
+          else
+            DTB_IDS="msm8953-oppo-dtb-ids.txt"
+          fi
+          echo "DTB_IDS=${DTB_IDS}" >> "$GITHUB_ENV"
+          : > "out/${DTB_IDS}"
+
+          for dtb in $OPPO_DTBS; do
+            cp "arch/arm64/boot/dts/qcom/$dtb" out/
+            # 用 dtc 反编译取 msm-id / board-id，写进 ids 文本供刷机时重建 QCDT。
+            #
+            # msm-id 是 <platform variant> 两个 cell，board-id 是
+            # <type board qc> 三个 cell：
+            #   R9s  <293 0>      <8 0 16017 qc=0>
+            #   A57  <313 0>      <8 0 16061 qc=0>
+            #
+            # ids 文件每行五个字段：<dtb> <msm_id> <c0> <c1> <c2>
+            # 即 board-id 的三个 cell 原样照抄（<8 0 16061> -> "8 0 16061"）。
+            # 刷机时三个 cell 必须全部相等才替换 dt —— 只比项目号会在
+            # <0x10 0 16061>（板型不同）或 <8 1 16061>（子类型不同）这类板上
+            # 误选，那两种板拿到本机型设备树只会黑屏。
+            DTXT="$(mktemp)"
+            dtc -I dtb -O dts "arch/arm64/boot/dts/qcom/$dtb" 2>/dev/null > "$DTXT"
+            MSM_ID="$(grep -m1 'qcom,msm-id' "$DTXT" | grep -oE '0x[0-9a-f]+' | sed -n 1p)"
+            # board-id 的三个 cell
+            BRD_TYPE="$(grep -m1 'qcom,board-id' "$DTXT" | grep -oE '0x[0-9a-f]+' | sed -n 1p)"
+            BRD_BOARD="$(grep -m1 'qcom,board-id' "$DTXT" | grep -oE '0x[0-9a-f]+' | sed -n 2p)"
+            BRD_QC="$(grep -m1 'qcom,board-id' "$DTXT" | grep -oE '0x[0-9a-f]+' | sed -n 3p)"
+            rm -f "$DTXT"
+            if [ -z "$MSM_ID" ] || [ -z "$BRD_TYPE" ] || [ -z "$BRD_BOARD" ]; then
+              echo "::error::$dtb 里取不到 msm-id / board-id，无法生成刷机映射"
+              exit 1
+            fi
+            [ -n "$BRD_QC" ] || BRD_QC=0x0
+            echo "$dtb $((MSM_ID)) $((BRD_TYPE)) $((BRD_BOARD)) $((BRD_QC))" >> "out/${DTB_IDS}"
+          done
+          cat "out/${DTB_IDS}"
+
+          {
+            echo "KERNEL_RELEASE=${KREL}"
+            echo "BASE=ACK android18-7.3"
+            echo "CONFIG=${CFG}"
+            echo "COMMIT=$(git rev-parse --short HEAD)"
+            echo "BUILD_DATE=${DATE}"
+          } > out/meta.env
+
+          echo "=== out/ ==="
+          ls -la out/
+          # 最后确认 out/ 里没有任何非本机型的 dtb
+          ls out/*.dtb | grep -vE 'msm(8953|8937)-oppo-' && {
+            echo "::error::out/ 里混入了非 OPPO dtb"
+            exit 1
+          } || echo "  OK   out/ 只有本机型的 dtb（${OPPO_DTBS}）"
+
+      - name: 打包 AnyKernel3 刷机包
+        run: |
+          set -euo pipefail
+          KREL="$(cat /tmp/krel.txt)"
+          DATE="$(date +'%Y%m%d')"
+          AK_KERNEL_STRING="${KREL} (XuexGao@localhost)" \
+            SUF=""
+          [ "${{ inputs.diag }}" = "true" ] && SUF="-diag"
+          [ "${{ inputs.screen }}" = "true" ] && SUF="-screen"
+          if [ "${{ inputs.twrp }}" = "true" ]; then
+            SUF="-twrp"
+            # TWRP 内核必须刷到 recovery 分区（保留 boot 分区原系统）
+            export AK3_BLOCK="/dev/block/bootdevice/by-name/recovery"
+          fi
+          # OPPO_DTBS / OPPO_DTB_IDS_FILE / OPPO_ZIP_PREFIX 都从环境带过去，
+          # mkflashable.sh 按它们选机型、选 ids 文件、命名产物。
+          export OPPO_DTBS
+          export OPPO_DTB_IDS_FILE="${DTB_IDS}"
+          export OPPO_ZIP_PREFIX="${DEV}"
+          ci/mkflashable.sh out "${DEV}-android-7.3${SUF}-${KREL}-${DATE}.zip"
+
+      - name: 上传构建产物（Artifact）
+        uses: actions/upload-artifact@v4
+        with:
+          name: out-7.3-${{ inputs.device || 'r9s' }}
+          # 只上传 AK3 刷机包本身（里面已经含 Image.gz-dtb 与本机型 dtb），
+          # 不再单独上传散落的 dtb —— 之前产物里混进了 400+ 个 ACK 自带的
+          # 小米/摩托罗拉等机型 dtb，全是无关文件。
+          path: |
+            out/*-android-7.3*.zip
+            out/meta.env
+            build.log
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: 失败时上传构建日志
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: buildlog-7.3
+          path: build.log
+          if-no-files-found: ignore
+          retention-days: 7
