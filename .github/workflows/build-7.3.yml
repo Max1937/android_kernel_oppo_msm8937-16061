@@ -433,14 +433,21 @@ jobs:
             for pair in "CONFIG_VT=y" \
                         "CONFIG_VT_CONSOLE=y" \
                         "CONFIG_FB=y" \
-                        "CONFIG_FB_SIMPLE=y" \
                         "CONFIG_FRAMEBUFFER_CONSOLE=y" \
                         "CONFIG_OPPO_DIAG_PANIC=y" \
                         "CONFIG_CMDLINE_EXTEND=y"; do
               grep -qxF "$pair" .config && echo "  OK   $pair" || { echo "  MISS $pair"; fail=1; }
             done
-            grep -qE '^# CONFIG_DRM_MSM is not set' .config \
-              && echo "  OK   DRM_MSM 已关闭" || { echo "  MISS DRM_MSM 已关闭"; fail=1; }
+            # 两种上屏方式任选其一：simplefb(关 DRM) 或 DRM_FBDEV_EMULATION(开 DRM，A5 方案)
+            if grep -qxF 'CONFIG_FB_SIMPLE=y' .config; then
+              grep -qE '^# CONFIG_DRM_MSM is not set' .config \
+                && echo "  OK   simplefb 路线(DRM_MSM 已关闭)" || { echo "  MISS simplefb 需要关 DRM_MSM"; fail=1; }
+            elif grep -qxF 'CONFIG_DRM_FBDEV_EMULATION=y' .config; then
+              grep -qxF 'CONFIG_DRM_MSM=y' .config \
+                && echo "  OK   DRM fbdev 路线(DRM_MSM=y)" || { echo "  MISS DRM fbdev 需要开 DRM_MSM"; fail=1; }
+            else
+              echo "  MISS 既无 FB_SIMPLE 也无 DRM_FBDEV_EMULATION"; fail=1
+            fi
             grep -qE '^CONFIG_CMDLINE=".*console=tty0' .config \
               && echo "  OK   CMDLINE 含 console=tty0" || { echo "  MISS CMDLINE 含 console=tty0"; fail=1; }
             [ "$fail" = 0 ] || { echo "::error::屏幕控制台项未生效"; exit 1; }
