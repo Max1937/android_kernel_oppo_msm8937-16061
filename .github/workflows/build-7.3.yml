@@ -451,8 +451,13 @@ jobs:
               grep -qE '^# CONFIG_DRM_MSM is not set' .config \
                 && echo "  OK   simplefb 路线(DRM_MSM 已关闭)" || { echo "  MISS simplefb 需要关 DRM_MSM"; fail=1; }
             elif grep -qxF 'CONFIG_DRM_FBDEV_EMULATION=y' .config; then
-              grep -qxF 'CONFIG_DRM_MSM=y' .config \
-                && echo "  OK   DRM fbdev 路线(DRM_MSM=y)" || { echo "  MISS DRM fbdev 需要开 DRM_MSM"; fail=1; }
+              if grep -qxF 'CONFIG_DRM_MSM=y' .config; then
+                echo "  OK   DRM fbdev 路线(DRM_MSM=y)"
+              elif grep -qxF 'CONFIG_DRM_SIMPLEDRM=y' .config && grep -qE '^# CONFIG_DRM_MSM is not set' .config; then
+                echo "  OK   DRM fbdev 路线(simpledrm, DRM_MSM 已关闭)"
+              else
+                echo "  MISS DRM fbdev 需要 DRM_MSM 或 DRM_SIMPLEDRM"; fail=1
+              fi
             else
               echo "  MISS 既无 FB_SIMPLE 也无 DRM_FBDEV_EMULATION"; fail=1
             fi
