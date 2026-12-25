@@ -129,7 +129,14 @@ static int a57_fb_probe(struct platform_device *pdev)
 		return ret;
 	}
 	a57_fb_info = info;
-	dev_info(dev, "a57_fb: registered %dx%d@%d bootloader framebuffer at 0x%llx\n",
+	/* 显存探针：不经过 fbcon，直接写像素，验证 MDSS/DSI 是否仍在刷新 */
+	memset_io(a57_fb_vaddr, 0x20, A57_FB_SIZE);
+	{
+		int y;
+		for (y = 0; y < 80; y++)
+			memset_io(a57_fb_vaddr + (y * A57_FB_STRIDE), 0xe0, A57_FB_STRIDE);
+	}
+	dev_info(dev, "a57_fb: registered %dx%d@%d bootloader framebuffer at 0x%llx (color probe written)\n",
 		A57_FB_WIDTH, A57_FB_HEIGHT, info->var.bits_per_pixel, A57_FB_PHYS);
 	return 0;
 }
