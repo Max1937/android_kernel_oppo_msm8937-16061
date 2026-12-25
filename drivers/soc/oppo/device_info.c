@@ -291,6 +291,10 @@ static void dram_type_add(void)
 
 	p = (int *)qcom_smem_get(QCOM_SMEM_HOST_ANY, SMEM_ID_VENDOR2, NULL);
 
+	/* 7.3 的 qcom_smem_get 找不到条目返回 ERR_PTR(-ENOENT)，不是 NULL */
+	if (IS_ERR_OR_NULL(p)) {
+		p = NULL;
+	}
 	if (p) {
 		switch (*p) {
 			case 0x01:
