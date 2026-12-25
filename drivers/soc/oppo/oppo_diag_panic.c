@@ -26,6 +26,7 @@
 #include <linux/moduleparam.h>
 #include <linux/panic.h>
 #include <linux/timer.h>
+#include <linux/reboot.h>
 
 static unsigned int seconds;
 module_param(seconds, uint, 0644);
@@ -36,11 +37,12 @@ static struct timer_list oppo_diag_timer;
 static void oppo_diag_panic_fn(struct timer_list *t)
 {
 	/*
-	 * 用 panic() 而不是 BUG()：panic 会走 kmsg_dump(KMSG_DUMP_PANIC)，
-	 * 那一步把 log_buf 写进 pstore record 区。
+	 * 20 秒后直接将 boot 模式写为 recovery 并重启，让设备自动进 TWRP
+	 * 读 pstore（ramoops 的 console 区会被 TWRP 覆盖，但 record 区保留）。
+	 * 先 kmsg_dump(KMSG_DUMP_PANIC) 不行：panic 会停住不重启。
 	 */
-	panic("oppo_diag_panic: forced panic %u s after boot, dumping dmesg\n",
-	      seconds);
+	pr_emerg("oppo_diag_panic: %u s elapsed, rebooting to recovery\n", seconds);
+	kernel_restart("recovery");
 }
 
 static int __init oppo_diag_panic_init(void)
