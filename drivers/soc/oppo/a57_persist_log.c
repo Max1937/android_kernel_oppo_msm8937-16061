@@ -14,6 +14,8 @@
 #include <linux/kmsg_dump.h>
 #include <linux/module.h>
 #include <linux/of.h>
+#include <linux/of_address.h>
+#include <linux/kmsg_dump.h>
 #include <linux/slab.h>
 #include <linux/string.h>
 #include <linux/workqueue.h>
@@ -67,7 +69,7 @@ static void a57_log_write(const char *buf, size_t len, bool force)
 }
 
 static void a57_log_dump(struct kmsg_dumper *dumper,
-			 enum kmsg_dump_reason reason)
+			 struct kmsg_dump_detail *detail)
 {
 	static char buf[256 * 1024];
 	size_t len = 0, line_len;
@@ -85,7 +87,6 @@ static void a57_log_dump(struct kmsg_dumper *dumper,
 
 static struct kmsg_dumper a57_log_dumper = {
 	.dump = a57_log_dump,
-	.max_reason = KMSG_DUMP_MAX,
 };
 
 static void a57_log_timer(struct work_struct *work)
