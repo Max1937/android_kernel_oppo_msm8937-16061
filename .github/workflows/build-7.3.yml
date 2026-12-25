@@ -321,8 +321,16 @@ jobs:
           # 用 simplefb+fbcon 把日志画在屏幕上），那时 DRM 相关的断言必须跳过，
           # 否则好好的诊断构建会被判失败。机型/平台类的断言在这些模式下照样要过。
           DRM_EXPECT=y
-          if [ "${{ inputs.twrp }}" = "true" ] || [ "${{ inputs.screen }}" = "true" ]; then
+          if [ "${{ inputs.twrp }}" = "true" ]; then
             DRM_EXPECT=n
+          fi
+          if [ "${{ inputs.screen }}" = "true" ]; then
+            # screen 模式两种上屏方式：关 DRM 的 simplefb，或开 DRM 的 fbdev(A5 方案)
+            if grep -qxF 'CONFIG_DRM_FBDEV_EMULATION=y' .config && grep -qxF 'CONFIG_DRM_MSM=y' .config; then
+              DRM_EXPECT=y
+            else
+              DRM_EXPECT=n
+            fi
           fi
           echo "DRM_EXPECT=${DRM_EXPECT}"
 
