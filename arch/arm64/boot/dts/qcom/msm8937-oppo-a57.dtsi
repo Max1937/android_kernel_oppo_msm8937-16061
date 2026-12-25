@@ -823,15 +823,34 @@
  *      do not include PD regulators），所以往 &wcnss 上写 vddpx-supply
  *      也不会被用到，纯属误导。
  *
- * 结论：在没有 A57 真机 dmesg 佐证之前不臆造 WCNSS 供电，保持 disabled。
- * 要开 WiFi 时按真机的 regulator 报错逐条补，别照抄其它板子的取值。
+ * 更新：已从 blueyfish 4.9 的 A57 真机 msm8937.dtsi 取到确切电压，
+ * 见下方 &wcnss_iris / &wcnss 节点，已启用。
  */
+/*
+ * WCNSS（WiFi/BT）：按 4.9 A57 真机 msm8937.dtsi 的电压启用。
+ * 4.9 实测（qcom,wcnss-wlan@0a000000）：
+ *   pronto-vddpx = l5 (1.8V), iris-vddxo = l7 (1.8V),
+ *   iris-vddrfa  = l19(1.3V), iris-vddpa = l9 (3.3V),
+ *   iris-vdddig  = l5 (1.8V)
+ * 这些值全部落在上面 PM8937 regulator 的范围内，
+ * qcom_wcnss_iris.c 的 wcn3620 死电压可以匹配。
+ */
+&wcnss_iris {
+	compatible = "qcom,wcn3620";
+	vddxo-supply = <&pm8937_l7>;
+	vddrfa-supply = <&pm8937_l19>;
+	vddpa-supply = <&pm8937_l9>;
+	vdddig-supply = <&pm8937_l5>;
+};
+
 &wcnss {
-	status = "disabled";
+	vddpx-supply = <&pm8937_l5>;
+	firmware-name = "wcnss.mdt";
+	status = "okay";
 };
 
 &wcnss_mem {
-	status = "disabled";
+	status = "okay";
 };
 
 &xo_board {
