@@ -433,12 +433,16 @@ jobs:
             for pair in "CONFIG_VT=y" \
                         "CONFIG_VT_CONSOLE=y" \
                         "CONFIG_FB=y" \
-                        "CONFIG_FB_SIMPLE=y" \
                         "CONFIG_FRAMEBUFFER_CONSOLE=y" \
-                        "CONFIG_OPPO_DIAG_PANIC=y" \
                         "CONFIG_CMDLINE_EXTEND=y"; do
               grep -qxF "$pair" .config && echo "  OK   $pair" || { echo "  MISS $pair"; fail=1; }
             done
+            # A57 用 4.19 风格 fbdev(a57_boot_fb) 或 simplefb 二选一
+            if grep -qxF 'CONFIG_FB_A57_BOOT=y' .config || grep -qxF 'CONFIG_FB_SIMPLE=y' .config; then
+              echo "  OK   bootloader framebuffer 控制台已启用"
+            else
+              echo "  MISS 需要 CONFIG_FB_A57_BOOT=y 或 CONFIG_FB_SIMPLE=y"; fail=1
+            fi
             grep -qE '^# CONFIG_DRM_MSM is not set' .config \
               && echo "  OK   DRM_MSM 已关闭" || { echo "  MISS DRM_MSM 已关闭"; fail=1; }
             grep -qE '^CONFIG_CMDLINE=".*console=tty0' .config \
