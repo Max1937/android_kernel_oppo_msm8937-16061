@@ -3,21 +3,25 @@
  * OPPO A57 (16061) 4.19-style framebuffer console.
  *
  * 4.19 的 mdss_fb.c 直接接管 bootloader 留下的 0x90001000 连续显存
- * (720x1280x3, r8g8b8)，register_framebuffer() 之后 fbcon 把
- * console=tty0 的 printk 画在第一屏上。7.3 主线删掉了 mdss_fb，
- * 这里用最简 fbdev 走完全相同的路径：不碰时钟/power-domain/DRM，
- * 只 ioremap  bootloader 已经初始化好的显存并注册 fb0。
+ * (720x1280x3, r8g8b8)，并且通过 power-domains(MDSS_GDSC) 与
+ * clocks(MDSS AHB/AXI/VSYNC/MDP/BYTE0/PCLK0/ESC0) 把 MDSS 保持在线，
+ * register_framebuffer() 后 fbcon 把 console=tty0 的 printk 画在第一屏。
  *
- * 同时背光由 bootloader 保持打开，因此内核一行日志起就能看见。
+ * 7.3 主线删掉了 mdss_fb，本驱动以 platform_driver 绑定
+ * /chosen/framebuffer@90001000，持住同一组时钟和电源域，然后注册 fb0，
+ * 走与 4.19 完全相同的显示路径。不碰 DRM/面板初始化。
  */
 #include <linux/init.h>
 #include <linux/kernel.h>
 #include <linux/module.h>
 #include <linux/fb.h>
 #include <linux/io.h>
+#include <linux/of.h>
+#include <linux/of_platform.h>
+#include <linux/clk.h>
+#include <linux/pm_runtime.h>
 #include <linux/platform_device.h>
 #include <linux/string.h>
-#include <linux/delay.h>
 
 #define A57_FB_PHYS	0x90001000ULL
 #define A57_FB_SIZE	(720 * 1280 * 3)
@@ -41,7 +45,7 @@ static int a57_fb_setcolreg(unsigned regno, unsigned red, unsigned green,
 
 static int a57_fb_blank(int blank, struct fb_info *info)
 {
-	/* 4.19 mdss_fb 的做法：不要关硬件，背光保持 bootloader 的状态 */
+	/* 4.19 mdss_fb 的修复：不要关硬件，背光保持 bootloader 状态 */
 	return 0;
 }
 
@@ -54,23 +58,42 @@ static const struct fb_ops a57_fb_ops = {
 	.fb_blank	= a57_fb_blank,
 };
 
-static int __init a57_fb_init(void)
+static int a57_fb_probe(struct platform_device *pdev)
 {
+	struct device *dev = &pdev->dev;
 	struct fb_info *info;
-	int ret;
+	int ret, i, nclks;
 
-	a57_fb_vaddr = ioremap(A57_FB_PHYS, A57_FB_SIZE);
+	/* 保持 MDSS_GDSC 电源域开启（与 4.19 mdss_fb footswitch_ctrl(true) 等价） */
+	pm_runtime_enable(dev);
+	ret = pm_runtime_get_sync(dev);
+	if (ret < 0)
+		dev_warn(dev, "a57_fb: pm_runtime_get_sync failed %d\n", ret);
+
+	/* 持住 DTSI 里列出的 7 条 MDSS 时钟，防止 clk_disable_unused 关掉显示 */
+	nclks = of_clk_get_parent_count(dev->of_node);
+	for (i = 0; i < nclks; i++) {
+		struct clk *clk = of_clk_get(dev->of_node, i);
+		if (IS_ERR(clk)) {
+			dev_warn(dev, "a57_fb: clock %d not found: %ld\n", i, PTR_ERR(clk));
+			continue;
+		}
+		ret = clk_prepare_enable(clk);
+		if (ret)
+			dev_warn(dev, "a57_fb: clock %d enable failed %d\n", i, ret);
+		else
+			dev_info(dev, "a57_fb: clock %d enabled\n", i);
+	}
+
+	a57_fb_vaddr = devm_ioremap(dev, A57_FB_PHYS, A57_FB_SIZE);
 	if (!a57_fb_vaddr) {
-		pr_err("a57_fb: ioremap 0x%llx failed\n", A57_FB_PHYS);
+		dev_err(dev, "a57_fb: ioremap 0x%llx failed\n", A57_FB_PHYS);
 		return -ENOMEM;
 	}
 
-	info = framebuffer_alloc(sizeof(u32) * 16, NULL);
-	if (!info) {
-		iounmap(a57_fb_vaddr);
+	info = framebuffer_alloc(sizeof(u32) * 16, dev);
+	if (!info)
 		return -ENOMEM;
-	}
-	info->par = NULL;
 	info->fbops = &a57_fb_ops;
 	info->flags = FBINFO_VIRTFB;
 	info->pseudo_palette = (void *)(info + 1);
@@ -84,21 +107,11 @@ static int __init a57_fb_init(void)
 	info->var.green.offset = 8;  info->var.green.length = 8; info->var.green.msb_right = 0;
 	info->var.blue.offset  = 0;  info->var.blue.length  = 8; info->var.blue.msb_right  = 0;
 	info->var.transp.offset = 0; info->var.transp.length = 0; info->var.transp.msb_right = 0;
-	info->var.pixclock = 0;
-	info->var.left_margin = 0;
-	info->var.right_margin = 0;
-	info->var.upper_margin = 0;
-	info->var.lower_margin = 0;
-	info->var.hsync_len = 0;
-	info->var.vsync_len = 0;
 	info->var.vmode = FB_VMODE_NONINTERLACED;
 	info->var.rotate = 0;
 
 	info->fix.type = FB_TYPE_PACKED_PIXELS;
 	info->fix.visual = FB_VISUAL_TRUECOLOR;
-	info->fix.xpanstep = 0;
-	info->fix.ypanstep = 0;
-	info->fix.ywrapstep = 0;
 	info->fix.line_length = A57_FB_STRIDE;
 	info->fix.accel = FB_ACCEL_NONE;
 	info->fix.smem_start = A57_FB_PHYS;
@@ -109,15 +122,34 @@ static int __init a57_fb_init(void)
 
 	ret = register_framebuffer(info);
 	if (ret) {
-		pr_err("a57_fb: register_framebuffer failed %d\n", ret);
+		dev_err(dev, "a57_fb: register_framebuffer failed %d\n", ret);
 		framebuffer_release(info);
-		iounmap(a57_fb_vaddr);
 		return ret;
 	}
 	a57_fb_info = info;
-	pr_info("a57_fb: registered %dx%d@%d bootloader framebuffer at 0x%llx\n",
+	dev_info(dev, "a57_fb: registered %dx%d@%d bootloader framebuffer at 0x%llx\n",
 		A57_FB_WIDTH, A57_FB_HEIGHT, info->var.bits_per_pixel, A57_FB_PHYS);
 	return 0;
+}
+
+static const struct of_device_id a57_fb_of_match[] = {
+	{ .compatible = "simple-framebuffer", },
+	{ },
+};
+MODULE_DEVICE_TABLE(of, a57_fb_of_match);
+
+static struct platform_driver a57_fb_driver = {
+	.probe = a57_fb_probe,
+	.driver = {
+		.name = "a57-boot-fb",
+		.of_match_table = a57_fb_of_match,
+	},
+};
+
+static int __init a57_fb_init(void)
+{
+	/* arch_initcall 时 platform 总线与 gcc 已就绪，且早于 fbcon 的注册 */
+	return platform_driver_register(&a57_fb_driver);
 }
 arch_initcall(a57_fb_init);
 MODULE_LICENSE("GPL");
