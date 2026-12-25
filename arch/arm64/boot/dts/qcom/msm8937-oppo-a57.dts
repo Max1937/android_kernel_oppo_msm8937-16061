@@ -58,3 +58,12 @@
 	remote-endpoint = <&panel_in>;
 	data-lanes = <0 1 2 3>;
 };
+
+/*
+ * GPU：照 A5 的 7.3 启用方式（sdm450-oppo-a5-gpu.dtsi）。
+ * A57 是 Adreno 505 (qcom,adreno-505.0)，a5xx_catalog.c 里 505 没有
+ * .zapfw，所以只 &gpu status="okay"，不指定 ZAP 固件。
+ */
+&gpu {
+	status = "okay";
+};
