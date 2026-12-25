@@ -2150,3 +2150,9 @@ CONFIG_SQUASHFS_FRAGMENT_CACHE_SIZE=3
 # iommu_domain_set_attr / DOMAIN_ATTR_USE_LLC_NWA 等全部被上游删除）
 # 也就不需要再处理了。
 # CONFIG_QCOM_KGSL is not set
+
+# A57 ION/GPU bring-up (from A5)
+CONFIG_DRM_ADRENO=y
+CONFIG_CMA=y
+CONFIG_DMA_CMA=y
+CONFIG_DMA_HEAP=y
