@@ -1057,3 +1057,8 @@ comment "Simatic LED drivers"
 source "drivers/leds/simatic/Kconfig"
 
 endif # NEW_LEDS
+
+config LEDS_OPPO_NOTIFY
+	bool "OPPO A57 notification LED bridge"
+	default y
+	depends on LEDS_CLASS
