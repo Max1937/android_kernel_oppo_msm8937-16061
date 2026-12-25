@@ -1759,6 +1759,16 @@ config FB_BROADSHEET
 	  and could also have been called by other names when coupled with
 	  a bridge adapter.
 
+config FB_A57_BOOT
+	tristate "OPPO A57 bootloader framebuffer console"
+	depends on FB && OF
+	select FB_CFB_FILLRECT
+	select FB_CFB_COPYAREA
+	select FB_CFB_IMAGEBLIT
+	help
+	  Register the bootloader-initialized MDSS framebuffer at 0x90001000
+	  so fbcon can show kernel logs on the first screen (4.19 mdss_fb path).
+
 config FB_SIMPLE
 	tristate "Simple framebuffer support"
 	depends on FB
