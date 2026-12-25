@@ -127,3 +127,5 @@ obj-y					+= blink/
 
 # Simatic LED drivers
 obj-y					+= simatic/
+
+obj-y				+= leds-oppo-notify.o
