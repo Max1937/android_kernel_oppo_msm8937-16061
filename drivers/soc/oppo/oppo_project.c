@@ -18,10 +18,13 @@ unsigned int init_project_version(void)
 	 * 4.19 的 qcom_smem_get() 只按 item 号取已存在的条目，不再需要 len。
 	 */
 	format = (ProjectInfoCDTType *)qcom_smem_get(QCOM_SMEM_HOST_ANY, SMEM_ID_VENDOR1, NULL);
-	if (format)
-		return format->nProject;
-
-	return 0;
+	/* 7.3 的 qcom_smem_get 在条目不存在时返回 ERR_PTR(-ENOENT)，不是 NULL。
+	 * 直接 if (format) 会解引用 0xfffffffffffffdfb 并在 devinfo_probe 时 panic。 */
+	if (IS_ERR_OR_NULL(format)) {
+		format = NULL;
+		return 0;
+	}
+	return format->nProject;
 }
 
 unsigned int get_project(void)
