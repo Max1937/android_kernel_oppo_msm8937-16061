@@ -20,6 +20,8 @@
 #include <linux/font.h>
 #include <linux/module.h>
 #include <linux/slab.h>
+#include <linux/kobject.h>
+#include <linux/sysfs.h>
 
 #define A57_FB_PHYS		0x90001000ULL
 #define A57_FB_WIDTH		720
@@ -141,3 +143,84 @@ static int __init a57_fb_console_init(void)
 }
 console_initcall(a57_fb_console_init);
 MODULE_LICENSE("GPL");
+
+/* ---- sysfs 调试节点：/sys/kernel/a57_fbcon/ ---- */
+static ssize_t a57_fb_write_show(struct kobject *kobj, struct kobj_attribute *attr,
+				  char *buf)
+{
+	return sprintf(buf, "phys=0x%llx %dx%d bpp=%d x=%d y=%d ready=%d\n",
+		       A57_FB_PHYS, A57_FB_WIDTH, A57_FB_HEIGHT,
+		       A57_FB_BPP * 8, a57_fb_x, a57_fb_y, a57_fb_base != NULL);
+}
+
+static ssize_t a57_fb_write_store(struct kobject *kobj, struct kobj_attribute *attr,
+				   const char *buf, size_t count)
+{
+	size_t n = count;
+	if (n > 512)
+		n = 512;
+	a57_fb_write(&a57_fb_console, buf, (unsigned)n);
+	return count;
+}
+
+static ssize_t a57_fb_color_store(struct kobject *kobj, struct kobj_attribute *attr,
+				   const char *buf, size_t count)
+{
+	u8 r = 0, g = 0, b = 0;
+	unsigned long flags;
+	int x, y;
+
+	if (!a57_fb_base)
+		return -ENODEV;
+	if (!strncmp(buf, "red", 3))
+		r = 0xff;
+	else if (!strncmp(buf, "green", 5))
+		g = 0xff;
+	else if (!strncmp(buf, "blue", 4))
+		b = 0xff;
+	else if (!strncmp(buf, "white", 5))
+		r = g = b = 0xff;
+	else
+		r = g = b = 0;
+
+	spin_lock_irqsave(&a57_fb_lock, flags);
+	for (y = 0; y < A57_FB_HEIGHT; y++) {
+		u8 __iomem *p = (u8 __iomem *)a57_fb_base + y * A57_FB_STRIDE;
+		for (x = 0; x < A57_FB_WIDTH; x++) {
+			writeb(b, p);
+			writeb(g, p + 1);
+			writeb(r, p + 2);
+			p += A57_FB_BPP;
+		}
+	}
+	a57_fb_x = 0;
+	a57_fb_y = 0;
+	spin_unlock_irqrestore(&a57_fb_lock, flags);
+	return count;
+}
+
+static struct kobject *a57_fb_kobj;
+static struct kobj_attribute a57_fb_write_attr =
+	__ATTR(write, 0644, a57_fb_write_show, a57_fb_write_store);
+static struct kobj_attribute a57_fb_color_attr =
+	__ATTR(color, 0200, NULL, a57_fb_color_store);
+static struct attribute *a57_fb_attrs[] = {
+	&a57_fb_write_attr.attr,
+	&a57_fb_color_attr.attr,
+	NULL,
+};
+ATTRIBUTE_GROUPS(a57_fb);
+
+static int __init a57_fb_sysfs_init(void)
+{
+	a57_fb_kobj = kobject_create_and_add("a57_fbcon", kernel_kobj);
+	if (!a57_fb_kobj)
+		return -ENOMEM;
+	if (sysfs_create_groups(a57_fb_kobj, a57_fb_groups)) {
+		kobject_put(a57_fb_kobj);
+		return -ENOMEM;
+	}
+	pr_info("a57_fbcon: sysfs nodes at /sys/kernel/a57_fbcon/{write,color}\n");
+	return 0;
+}
+late_initcall(a57_fb_sysfs_init);
