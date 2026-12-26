@@ -35,8 +35,6 @@
 		compatible = "oppo,a57-hx8394f-video";
 		reg = <0>;
 
-		lab-supply = <&lab>;
-		ibb-supply = <&ibb>;
 		reset-gpios = <&tlmm 60 GPIO_ACTIVE_HIGH>;
 		enable-gpios = <&tlmm 48 GPIO_ACTIVE_HIGH>;
 		bklight-en-gpios = <&tlmm 63 GPIO_ACTIVE_HIGH>;
