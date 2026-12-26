@@ -2158,5 +2158,5 @@ CONFIG_DMA_CMA=y
 CONFIG_DMA_HEAP=y
 
 # 保持 bootloader/lk2nd 的 MDSS/DSI 时钟与电源域（4.19 cont_splash 等价）
-CONFIG_CMDLINE="clk_ignore_unused pd_ignore_unused"
+CONFIG_CMDLINE="clk_ignore_unused pd_ignore_unused drm.debug=0x1e"
 CONFIG_CMDLINE_EXTEND=y
