@@ -52,6 +52,8 @@ struct oppo_panel {
 	struct mipi_dsi_device *dsi;
 	struct regulator *vdd;
 	struct regulator *vddio;
+	struct regulator *lab;
+	struct regulator *ibb;
 	struct gpio_desc *reset;
 	struct gpio_desc *enable;
 	struct gpio_desc *bklight_en;
@@ -215,6 +217,16 @@ static int a57_hx8394f_power_on(struct oppo_panel *ctx)
 		if (ret)
 			goto err_vdd;
 	}
+	if (ctx->lab) {
+		ret = regulator_enable(ctx->lab);
+		if (ret)
+			goto err_vddio;
+	}
+	if (ctx->ibb) {
+		ret = regulator_enable(ctx->ibb);
+		if (ret)
+			goto err_lab;
+	}
 
 	/* ENP (5 V) / ENN (backlight) / LDO 1.8 V, in the vendor order. */
 	gpiod_set_value_cansleep(ctx->ldo_1p8, 1);
@@ -235,6 +247,12 @@ static int a57_hx8394f_power_on(struct oppo_panel *ctx)
 
 	return 0;
 
+err_lab:
+	if (ctx->lab)
+		regulator_disable(ctx->lab);
+err_vddio:
+	if (ctx->vddio)
+		regulator_disable(ctx->vddio);
 err_vdd:
 	if (ctx->vdd)
 		regulator_disable(ctx->vdd);
@@ -248,6 +266,10 @@ static void a57_hx8394f_power_off(struct oppo_panel *ctx)
 	gpiod_set_value_cansleep(ctx->enable, 0);
 	gpiod_set_value_cansleep(ctx->ldo_1p8, 0);
 
+	if (ctx->ibb)
+		regulator_disable(ctx->ibb);
+	if (ctx->lab)
+		regulator_disable(ctx->lab);
 	if (ctx->vddio)
 		regulator_disable(ctx->vddio);
 	if (ctx->vdd)
@@ -425,6 +447,19 @@ static int a57_hx8394f_probe(struct mipi_dsi_device *dsi)
 		ctx->vddio = NULL;
 	}
 
+	ctx->lab = devm_regulator_get_optional(dev, "lab");
+	if (IS_ERR(ctx->lab)) {
+		if (PTR_ERR(ctx->lab) != -ENODEV)
+			return dev_err_probe(dev, PTR_ERR(ctx->lab), "failed to get lab\n");
+		ctx->lab = NULL;
+	}
+	ctx->ibb = devm_regulator_get_optional(dev, "ibb");
+	if (IS_ERR(ctx->ibb)) {
+		if (PTR_ERR(ctx->ibb) != -ENODEV)
+			return dev_err_probe(dev, PTR_ERR(ctx->ibb), "failed to get ibb\n");
+		ctx->ibb = NULL;
+	}
+
 	ctx->reset = devm_gpiod_get_optional(dev, "reset", GPIOD_OUT_HIGH);
 	if (IS_ERR(ctx->reset))
 		return dev_err_probe(dev, PTR_ERR(ctx->reset), "failed to get reset gpio\n");
@@ -451,7 +486,7 @@ static int a57_hx8394f_probe(struct mipi_dsi_device *dsi)
 	 * MIPI_DSI_MSG_USE_LPM, matching the vendor's lp_mode choice.
 	 */
 	dsi->mode_flags = MIPI_DSI_MODE_VIDEO | MIPI_DSI_MODE_VIDEO_BURST |
-			  MIPI_DSI_MODE_LPM;
+			  MIPI_DSI_MODE_VIDEO_HSE | MIPI_DSI_MODE_LPM;
 
 	bl = devm_backlight_device_register(dev, dev_name(dev), dev, dsi,
 					    &a57_hx8394f_bl_ops, &props);
