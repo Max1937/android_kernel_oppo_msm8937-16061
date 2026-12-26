@@ -90,6 +90,22 @@ static bool a57_cmdline_panel_is(const char *needle)
 	return false;
 }
 
+
+/*
+ * Panel auto-selection: 4.19 mdss_mdp.panel=1:dsi:0:<panel> cmdline
+ * picks the command table and timings at probe time (single driver,
+ * multiple panels - the runtime analogue of 4.19's
+ * of_find_node_by_name(mdss_node, panel_name)).
+ */
+struct a57_panel_variant {
+	const char *match;
+	const struct oppo_panel_cmd *on_cmds;
+	int on_len;
+	const struct oppo_panel_cmd *off_cmds;
+	int off_len;
+	const struct drm_display_mode *mode;
+};
+
 struct oppo_panel {
 	struct drm_panel panel;
 	struct mipi_dsi_device *dsi;
@@ -107,6 +123,7 @@ struct oppo_panel {
 	bool bl_active;
 	struct regulator *lab;
 	struct regulator *ibb;
+	const struct a57_panel_variant *variant;
 };
 
 static inline struct oppo_panel *to_oppo_panel(struct drm_panel *panel)
@@ -637,8 +654,8 @@ static int a57_nt35521s_prepare(struct drm_panel *panel)
 	if (ret)
 		return ret;
 
-	ret = a57_nt35521s_send(ctx, a57_nt35521s_on_cmds,
-				 ARRAY_SIZE(a57_nt35521s_on_cmds));
+	ret = a57_nt35521s_send(ctx, ctx->variant->on_cmds,
+					ctx->variant->on_len);
 	if (ret)
 		goto err_power_off;
 
@@ -659,8 +676,8 @@ static int a57_nt35521s_unprepare(struct drm_panel *panel)
 	if (!ctx->prepared)
 		return 0;
 
-	ret = a57_nt35521s_send(ctx, a57_nt35521s_off_cmds,
-				 ARRAY_SIZE(a57_nt35521s_off_cmds));
+	ret = a57_nt35521s_send(ctx, ctx->variant->off_cmds,
+					ctx->variant->off_len);
 	if (ret)
 		dev_err(&ctx->dsi->dev, "failed to send off sequence: %d\n", ret);
 
@@ -696,12 +713,99 @@ static const struct drm_display_mode a57_nt35521s_mode = {
 	.type = DRM_MODE_TYPE_DRIVER | DRM_MODE_TYPE_PREFERRED,
 };
 
+/*
+ * ---- BOE HX8394F (the other panel fitted to A57 units) ----
+ * From 4.9 dsi-panel-oppo16061boe_hx8394f_720p_video.dtsi:
+ * hfront 148, hback 140, hpulse 10, vfront 15, vback 12, vpulse 4
+ * @ 60 Hz -> 80076 kHz pixel clock.
+ */
+static const struct oppo_panel_cmd a57_hx8394f_on_cmds[] = {
+	{ .data = a57_hx8394f_on_0, .len = 4, .delay_ms = 0, .dcs0 = false },
+	{ .data = a57_hx8394f_on_1, .len = 7, .delay_ms = 0, .dcs0 = false },
+	{ .data = a57_hx8394f_on_2, .len = 11, .delay_ms = 0, .dcs0 = false },
+	{ .data = a57_hx8394f_on_3, .len = 2, .delay_ms = 0, .dcs0 = false },
+	{ .data = a57_hx8394f_on_4, .len = 59, .delay_ms = 20, .dcs0 = false },
+	{ .data = a57_hx8394f_on_5, .len = 2, .delay_ms = 0, .dcs0 = false },
+	{ .data = a57_hx8394f_on_6, .len = 7, .delay_ms = 0, .dcs0 = false },
+	{ .data = a57_hx8394f_on_7, .len = 23, .delay_ms = 5, .dcs0 = false },
+	{ .data = a57_hx8394f_on_8, .len = 34, .delay_ms = 0, .dcs0 = false },
+	{ .data = a57_hx8394f_on_9, .len = 45, .delay_ms = 0, .dcs0 = false },
+	{ .data = a57_hx8394f_on_10, .len = 45, .delay_ms = 0, .dcs0 = false },
+	{ .data = a57_hx8394f_on_11, .len = 3, .delay_ms = 0, .dcs0 = false },
+	{ .data = a57_hx8394f_on_12, .len = 3, .delay_ms = 0, .dcs0 = false },
+	{ .data = a57_hx8394f_on_13, .len = 2, .delay_ms = 0, .dcs0 = false },
+	{ .data = a57_hx8394f_on_14, .len = 2, .delay_ms = 0, .dcs0 = false },
+	{ .data = a57_hx8394f_on_15, .len = 2, .delay_ms = 0, .dcs0 = false },
+	{ .data = a57_hx8394f_on_16, .len = 2, .delay_ms = 0, .dcs0 = false },
+	{ .data = a57_hx8394f_on_17, .len = 2, .delay_ms = 0, .dcs0 = false },
+	{ .data = a57_hx8394f_on_18, .len = 2, .delay_ms = 0, .dcs0 = false },
+	{ .data = a57_hx8394f_on_19, .len = 2, .delay_ms = 0, .dcs0 = false },
+	{ .data = a57_hx8394f_on_20, .len = 2, .delay_ms = 120, .dcs0 = true },
+	{ .data = a57_hx8394f_on_21, .len = 8, .delay_ms = 0, .dcs0 = false },
+	{ .data = a57_hx8394f_on_22, .len = 2, .delay_ms = 10, .dcs0 = true },
+};
+
+static const struct oppo_panel_cmd a57_hx8394f_off_cmds[] = {
+	{ .data = a57_hx8394f_off_0, .len = 2, .delay_ms = 20, .dcs0 = true },
+	{ .data = a57_hx8394f_off_1, .len = 5, .delay_ms = 50, .dcs0 = false },
+	{ .data = a57_hx8394f_off_2, .len = 2, .delay_ms = 100, .dcs0 = true },
+};
+
+static const struct drm_display_mode a57_hx8394f_mode = {
+	.clock = 80076,
+	.hdisplay = 720,
+	.hsync_start = 720 + 148,
+	.hsync_end = 720 + 148 + 10,
+	.htotal = 720 + 148 + 10 + 140,
+	.vdisplay = 1280,
+	.vsync_start = 1280 + 15,
+	.vsync_end = 1280 + 15 + 4,
+	.vtotal = 1280 + 15 + 4 + 12,
+	.width_mm = 65,
+	.height_mm = 115,
+	.type = DRM_MODE_TYPE_DRIVER | DRM_MODE_TYPE_PREFERRED,
+};
+
+
+static const struct a57_panel_variant a57_panel_variants[] = {
+	{
+		.match = "nt35521s",
+		.on_cmds = a57_nt35521s_on_cmds,
+		.on_len = ARRAY_SIZE(a57_nt35521s_on_cmds),
+		.off_cmds = a57_nt35521s_off_cmds,
+		.off_len = ARRAY_SIZE(a57_nt35521s_off_cmds),
+		.mode = &a57_nt35521s_mode,
+	},
+	{
+		.match = "hx8394f",
+		.on_cmds = a57_hx8394f_on_cmds,
+		.on_len = ARRAY_SIZE(a57_hx8394f_on_cmds),
+		.off_cmds = a57_hx8394f_off_cmds,
+		.off_len = ARRAY_SIZE(a57_hx8394f_off_cmds),
+		.mode = &a57_hx8394f_mode,
+	},
+};
+
+static const struct a57_panel_variant *a57_pick_variant(struct device *dev)
+{
+	int i;
+
+	for (i = 0; i < ARRAY_SIZE(a57_panel_variants); i++)
+		if (a57_cmdline_panel_is(a57_panel_variants[i].match))
+			return &a57_panel_variants[i];
+
+	dev_warn(dev, "panel not named in cmdline mdss_mdp.panel; using %s\n",
+		 a57_panel_variants[0].match);
+	return &a57_panel_variants[0];
+}
+
 static int a57_nt35521s_get_modes(struct drm_panel *panel,
 				   struct drm_connector *connector)
 {
+	struct oppo_panel *ctx = to_oppo_panel(panel);
 	struct drm_display_mode *mode;
 
-	mode = drm_mode_duplicate(connector->dev, &a57_nt35521s_mode);
+	mode = drm_mode_duplicate(connector->dev, ctx->variant->mode);
 	if (!mode)
 		return -ENOMEM;
 
@@ -824,7 +928,9 @@ static int a57_nt35521s_probe(struct mipi_dsi_device *dsi)
 	if (IS_ERR(ctx->ldo_1p8))
 		return dev_err_probe(dev, PTR_ERR(ctx->ldo_1p8), "failed to get ldo-1p8 gpio\n");
 
-	ctx->splash_adopt = cont_splash && a57_cmdline_panel_is("nt35521s");
+	ctx->variant = a57_pick_variant(dev);
+	dev_info(dev, "panel variant: %s\n", ctx->variant->match);
+	ctx->splash_adopt = cont_splash && a57_cmdline_panel_is(ctx->variant->match);
 	if (ctx->splash_adopt)
 		dev_info(dev, "cmdline marks live bootloader splash; will adopt\n");
 	mutex_init(&ctx->bl_lock);
@@ -905,6 +1011,7 @@ static void a57_nt35521s_remove(struct mipi_dsi_device *dsi)
 
 static const struct of_device_id a57_nt35521s_of_match[] = {
 	{ .compatible = "oppo,a57-nt35521s-video" },
+	{ .compatible = "oppo,a57-hx8394f-video" },
 	{ }
 };
 MODULE_DEVICE_TABLE(of, a57_nt35521s_of_match);
