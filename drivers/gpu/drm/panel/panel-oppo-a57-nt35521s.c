@@ -593,6 +593,12 @@ static int a57_nt35521s_prepare(struct drm_panel *panel)
 		 * 全部 on-command，让 DRM 直接接管 live 链路（4.19 同款）。
 		 * 仅首次启动生效；此后的 prepare/off 走完整流程。
 		 */
+		/* keep LCD bias: bootloader already enabled it; hold a reference so
+		 * regulator_late_cleanup does not kill it (ibb: disabling) */
+		if (ctx->lab)
+			regulator_enable(ctx->lab);
+		if (ctx->ibb)
+			regulator_enable(ctx->ibb);
 		ctx->splash_done = true;
 		ctx->bl_active = true;
 		ctx->prepared = true;
