@@ -1759,15 +1759,6 @@ config FB_BROADSHEET
 	  and could also have been called by other names when coupled with
 	  a bridge adapter.
 
-config FB_A57_FBCON
-	tristate "OPPO A57 UEFI-style direct framebuffer console"
-	depends on FB
-	select FONT_SUPPORT
-	help
-	  Write kernel printk directly into the bootloader cont_splash
-	  framebuffer at 0x90001000, like uefi-on-oppo-a57's
-	  FrameBufferSerialPortLib.
-
 config FB_SIMPLE
 	tristate "Simple framebuffer support"
 	depends on FB
