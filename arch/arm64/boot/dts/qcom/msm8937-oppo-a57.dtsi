@@ -894,15 +894,41 @@
 	clock-frequency = <32768>;
 };
 
-/* 4.9 同款：关闭 vbmeta，禁用 vendor fstab，避免 Android init 找不到分区 */
+/*
+ * DT fstab：first-stage mount 用真实设备节点挂载，绕过 by-name 链接。
+ *
+ * 4.19 内核下 Android first-stage init 的 coldboot 会创建
+ * /dev/block/platform/soc/7824900.sdhci/by-name/* 链接，/system 能挂；
+ * 7.3 内核下链接没有出现（init 白等 40s），InitFatalReboot。
+ * libfstab 优先读 DT fstab，这里直接给 /dev/block/mmcblk0pXX，
+ * 不再依赖任何链接。分区号与 by-name 表逐一核对过（TWRP readlink）。
+ */
 / {
 	firmware {
 		android {
 			/delete-node/ vbmeta;
 			fstab {
 				compatible = "android,fstab";
-				vendor {
-					status = "disabled";
+				system {
+					dev = "/dev/block/mmcblk0p28";
+					type = "ext4";
+					mnt_point = "/system";
+					mnt_flags = "ro";
+					fsmgr_flags = "wait,first_stage_mount";
+				};
+				oem {
+					dev = "/dev/block/mmcblk0p33";
+					type = "squashfs";
+					mnt_point = "/vendor";
+					mnt_flags = "ro";
+					fsmgr_flags = "wait,first_stage_mount";
+				};
+				reserve2 {
+					dev = "/dev/block/mmcblk0p51";
+					type = "ext4";
+					mnt_point = "/metadata";
+					mnt_flags = "nosuid,nodev,noatime,discard,data=journal,commit=1";
+					fsmgr_flags = "wait,check,formattable,first_stage_mount,metadata_csum";
 				};
 			};
 		};
