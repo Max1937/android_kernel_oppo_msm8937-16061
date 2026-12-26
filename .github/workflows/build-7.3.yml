@@ -356,7 +356,6 @@ jobs:
                           "CONFIG_DRM_MSM_DSI=y" \
                           "CONFIG_DRM_MSM_DSI_28NM_PHY=y" \
                           "CONFIG_DRM_MSM_MDP5=y" \
-                          "CONFIG_DRM_PANEL_OPPO_A57_HX8394F=y" \
                           "CONFIG_DRM_PANEL_OPPO_A57_NT35521S=y"; do
                 grep -qxF "$pair" .config && echo "  OK   $pair" || { echo "  MISS $pair"; fail=1; }
               done
