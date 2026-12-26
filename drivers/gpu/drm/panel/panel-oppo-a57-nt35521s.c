@@ -105,6 +105,8 @@ struct oppo_panel {
 	/* A5 式背光保护：面板断电后停止向 DSI 发亮度命令 */
 	struct mutex bl_lock;
 	bool bl_active;
+	struct regulator *lab;
+	struct regulator *ibb;
 };
 
 static inline struct oppo_panel *to_oppo_panel(struct drm_panel *panel)
