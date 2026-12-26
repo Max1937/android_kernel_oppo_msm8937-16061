@@ -2156,6 +2156,3 @@ CONFIG_DRM_ADRENO=y
 CONFIG_CMA=y
 CONFIG_DMA_CMA=y
 CONFIG_DMA_HEAP=y
-
-# A5-style: submit initial DRM framebuffer immediately when fb0 registers
-# CONFIG_FRAMEBUFFER_CONSOLE_DEFERRED_TAKEOVER is not set

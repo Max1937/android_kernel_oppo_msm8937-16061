@@ -77,7 +77,7 @@ jobs:
       # 内核编译有 ~3000 个目标文件，全量约 30 分钟。
       # 打开 ccache 后，只重编改动的文件，通常能压到 5~10 分钟。
       CCACHE_COMPRESS: '1'
-      CCACHE_COMPRESSLEVEL: '5'
+      CCACHE_COMPRESSLEVEL: '6'
       # 源码路径在 runner 上是固定的，但为保险仍放开目录名参与哈希
       CCACHE_NOHASHDIR: '1'
       # 时间宏不参与哈希：KBUILD_BUILD_TIMESTAMP 每次都变，不放开会全部 miss
@@ -115,9 +115,11 @@ jobs:
         with:
           # key 精确到 defconfig：不同 config 的目标文件不能混用，
           # 否则编译器参数不同会让 ccache 命中率虚高但结果不可靠。
-          key: kernel73-clean-${{ inputs.defconfig || 'gki_defconfig' }}-${{ github.ref_name }}
+          key: kernel73-${{ inputs.defconfig || 'gki_defconfig' }}-${{ github.ref_name }}
           restore-keys: |
-            kernel73-clean-${{ inputs.defconfig || 'gki_defconfig' }}-${{ github.ref_name }}-
+            kernel73-${{ inputs.defconfig || 'gki_defconfig' }}-${{ github.ref_name }}-
+            kernel73-${{ inputs.defconfig || 'gki_defconfig' }}-
+            kernel73-
           # 3G：全量对象约 1.5~2G，留出余量后第二次构建基本能全命中
           max-size: 3G
 
@@ -168,9 +170,7 @@ jobs:
               exit 1
             fi
             FRAG_ARGS=(oppo-screen.config)
-            # 用 console 变体 DTB：关 &mdss、开 cont_splash simple-framebuffer
-            sed -i 's/^msm8937-oppo-a57.dtb$/msm8937-oppo-a57-console.dtb/' arch/arm64/boot/dts/qcom/Makefile
-            echo "=== 屏幕控制台模式：合并 oppo-screen.config + console DTB ==="
+            echo "=== 屏幕控制台模式：合并 oppo-screen.config ==="
           elif [ "${{ inputs.diag }}" = "true" ]; then
             if [ ! -f "arch/arm64/configs/oppo-diag.config" ]; then
               echo "::error::diag 模式需要 arch/arm64/configs/oppo-diag.config"
@@ -433,8 +433,9 @@ jobs:
             for pair in "CONFIG_VT=y" \
                         "CONFIG_VT_CONSOLE=y" \
                         "CONFIG_FB=y" \
+                        "CONFIG_FB_SIMPLE=y" \
                         "CONFIG_FRAMEBUFFER_CONSOLE=y" \
-                        "CONFIG_DRM_SIMPLEDRM=y" \
+                        "CONFIG_OPPO_DIAG_PANIC=y" \
                         "CONFIG_CMDLINE_EXTEND=y"; do
               grep -qxF "$pair" .config && echo "  OK   $pair" || { echo "  MISS $pair"; fail=1; }
             done
