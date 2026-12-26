@@ -18,6 +18,8 @@
 #include <linux/string.h>
 #include <linux/spinlock.h>
 #include <linux/font.h>
+#include <linux/module.h>
+#include <linux/slab.h>
 
 #define A57_FB_PHYS		0x90001000ULL
 #define A57_FB_WIDTH		720
@@ -47,12 +49,13 @@ static void a57_fb_clear_line(int y)
 
 static void a57_fb_scroll(void)
 {
-	/* 上滚一行：用 memcpy_io 逐行拷贝（显存可能非缓存） */
+	/* 上滚一行：经临时缓冲逐行拷贝，避免非缓存 IO 直接 memcpy */
+	static u8 buf[A57_FB_STRIDE];
 	int y;
 	for (y = 0; y < A57_FB_HEIGHT - A57_FONT_H; y++) {
-		memcpy_io((u8 __iomem *)a57_fb_base + y * A57_FB_STRIDE,
-			  (const void __iomem *)a57_fb_base + (y + A57_FONT_H) * A57_FB_STRIDE,
-			  A57_FB_STRIDE);
+		memcpy_fromio(buf, (const void __iomem *)a57_fb_base + (y + A57_FONT_H) * A57_FB_STRIDE,
+			      A57_FB_STRIDE);
+		memcpy_toio((u8 __iomem *)a57_fb_base + y * A57_FB_STRIDE, buf, A57_FB_STRIDE);
 	}
 	for (y = A57_FB_HEIGHT - A57_FONT_H; y < A57_FB_HEIGHT; y++)
 		a57_fb_clear_line(y);
