@@ -7,6 +7,8 @@
 
 #include <linux/delay.h>
 #include <linux/interconnect.h>
+#include <linux/init.h>
+#include <linux/string.h>
 #include <linux/of_irq.h>
 
 #include <drm/drm_debugfs.h>
@@ -525,17 +527,29 @@ static int mdp5_kms_init(struct drm_device *dev)
 	/* make sure things are off before attaching iommu (bootloader could
 	 * have left things on, in which case we'll start getting faults if
 	 * we don't disable):
+	 *
+	 * 4.19 同款 splash 无缝交接：bootloader 的视频流正在跑时
+	 * （cmdline 的 mdss_mdp.panel= 标记），绝不能关 timing engine——
+	 * video 模式面板在信号丢失后会自动 standby，重启流也不会亮
+	 * （实测黑屏）。保持引擎继续扫描，首次 DRM commit 把扫描地址
+	 * 切到 fb 即完成交接（4.19 mdss_mdp_footswitch_ctrl_splash 的
+	 * 精神：从不停流）。
 	 */
 	pm_runtime_get_sync(&pdev->dev);
-	for (i = 0; i < MDP5_INTF_NUM_MAX; i++) {
-		if (mdp5_cfg_intf_is_virtual(config->hw->intf.connect[i]) ||
-		    !config->hw->intf.base[i])
-			continue;
-		mdp5_write(mdp5_kms, REG_MDP5_INTF_TIMING_ENGINE_EN(i), 0);
+	if (strstr(saved_command_line, "mdss_mdp.panel=1:dsi:")) {
+		DRM_DEV_INFO(&pdev->dev,
+			     "bootloader splash live: keep INTF engines running (4.19-style handoff)\n");
+	} else {
+		for (i = 0; i < MDP5_INTF_NUM_MAX; i++) {
+			if (mdp5_cfg_intf_is_virtual(config->hw->intf.connect[i]) ||
+			    !config->hw->intf.base[i])
+				continue;
+			mdp5_write(mdp5_kms, REG_MDP5_INTF_TIMING_ENGINE_EN(i), 0);
 
-		mdp5_write(mdp5_kms, REG_MDP5_INTF_FRAME_LINE_COUNT_EN(i), 0x3);
+			mdp5_write(mdp5_kms, REG_MDP5_INTF_FRAME_LINE_COUNT_EN(i), 0x3);
+		}
+		mdelay(16);
 	}
-	mdelay(16);
 
 	vm = msm_kms_init_vm(mdp5_kms->dev, pdev->dev.parent);
 	if (IS_ERR(vm)) {
