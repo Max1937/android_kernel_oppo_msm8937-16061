@@ -45,6 +45,9 @@
 		lab-supply = <&lab>;
 		ibb-supply = <&ibb>;
 
+		/* fbcon 阶段由 DRM enable 自动点亮（led-backlight -> LM3697） */
+		backlight = <&a57_backlight>;
+
 		port {
 			panel_in: endpoint {
 				remote-endpoint = <&mdss_dsi0_out>;
