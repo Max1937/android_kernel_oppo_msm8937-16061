@@ -512,7 +512,9 @@ static int a57_hx8394f_probe(struct mipi_dsi_device *dsi)
 
 	ctx->ldo_1p8 = devm_gpiod_get_optional(dev, "ldo-1p8", GPIOD_OUT_LOW);
 	if (IS_ERR(ctx->ldo_1p8))
-		return dev_err_probe(dev, PTR_ERR(ctx->ldo_1p8), "failed to get ldo-1p8 gpio\n");	ctx->splash_adopt = cont_splash && a57_cmdline_panel_is("hx8394f");
+		return dev_err_probe(dev, PTR_ERR(ctx->ldo_1p8), "failed to get ldo-1p8 gpio\n");
+
+	ctx->splash_adopt = cont_splash && a57_cmdline_panel_is("hx8394f");
 	if (ctx->splash_adopt)
 		dev_info(dev, "cmdline marks live bootloader splash; will adopt\n");
 	mutex_init(&ctx->bl_lock);
