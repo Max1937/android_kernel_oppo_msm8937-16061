@@ -37,12 +37,12 @@ static struct timer_list oppo_diag_timer;
 static void oppo_diag_panic_fn(struct timer_list *t)
 {
 	/*
-	 * 20 秒后直接将 boot 模式写为 recovery 并重启，让设备自动进 TWRP
-	 * 读 pstore（ramoops 的 console 区会被 TWRP 覆盖，但 record 区保留）。
-	 * 先 kmsg_dump(KMSG_DUMP_PANIC) 不行：panic 会停住不重启。
+	 * 20 秒强制 panic：走 kmsg_dump(KMSG_DUMP_PANIC) 把整段 dmesg 写进
+	 * pstore record 区（dmesg-ramoops-N，TWRP 启动不会覆盖它）。
+	 * CONFIG_PANIC_TIMEOUT=5 让 panic 后 5 秒自动重启，不依赖是否进 recovery。
 	 */
-	pr_emerg("oppo_diag_panic: %u s elapsed, rebooting to recovery\n", seconds);
-	kernel_restart("recovery");
+	panic("oppo_diag_panic: forced panic %u s after boot, dumping dmesg\n",
+	      seconds);
 }
 
 static int __init oppo_diag_panic_init(void)
