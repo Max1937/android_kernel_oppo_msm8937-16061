@@ -32,7 +32,7 @@
  */
 &mdss_dsi0 {
 	panel@0 {
-		compatible = "oppo,a57-nt35521s-video";
+		compatible = "oppo,a57-hx8394f-video";
 		reg = <0>;
 
 		reset-gpios = <&tlmm 60 GPIO_ACTIVE_HIGH>;
