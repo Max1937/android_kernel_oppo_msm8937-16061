@@ -115,11 +115,9 @@ jobs:
         with:
           # key 精确到 defconfig：不同 config 的目标文件不能混用，
           # 否则编译器参数不同会让 ccache 命中率虚高但结果不可靠。
-          key: kernel73-${{ inputs.defconfig || 'gki_defconfig' }}-${{ github.ref_name }}
+          key: kernel73-clean-${{ inputs.defconfig || 'gki_defconfig' }}-${{ github.ref_name }}
           restore-keys: |
-            kernel73-${{ inputs.defconfig || 'gki_defconfig' }}-${{ github.ref_name }}-
-            kernel73-${{ inputs.defconfig || 'gki_defconfig' }}-
-            kernel73-
+            kernel73-clean-${{ inputs.defconfig || 'gki_defconfig' }}-${{ github.ref_name }}-
           # 3G：全量对象约 1.5~2G，留出余量后第二次构建基本能全命中
           max-size: 3G
 
