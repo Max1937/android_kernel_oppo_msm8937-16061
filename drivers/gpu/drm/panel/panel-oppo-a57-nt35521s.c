@@ -859,7 +859,17 @@ static int a57_nt35521s_probe(struct mipi_dsi_device *dsi)
 	if (IS_ERR(bl))
 		return dev_err_probe(dev, PTR_ERR(bl), "failed to register backlight\n");
 
-	ctx->panel.backlight = bl;
+	/*
+	 * fbcon 阶段没有用户态点背光：让 DRM enable 时通过 DT 引用
+	 * （a57_backlight -> led-backlight -> LM3697）自动 backlight_enable。
+	 * 面板自己的 DCS bl 仍注册，仅作为 DT 无引用时的兜底。
+	 */
+	ctx->panel.backlight = devm_of_find_backlight(dev);
+	if (IS_ERR(ctx->panel.backlight))
+		return dev_err_probe(dev, PTR_ERR(ctx->panel.backlight),
+				     "failed to find DT backlight\n");
+	if (!ctx->panel.backlight)
+		ctx->panel.backlight = bl;
 	ctx->panel.prepare_prev_first = true;
 
 	/*
