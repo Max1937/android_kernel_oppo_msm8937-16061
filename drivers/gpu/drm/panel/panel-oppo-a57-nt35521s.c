@@ -68,7 +68,6 @@ static bool cont_splash = true;
 module_param(cont_splash, bool, 0444);
 MODULE_PARM_DESC(cont_splash, "Adopt live bootloader panel state (mdss_mdp.panel cmdline)");
 
-extern const char *saved_command_line;
 
 static bool a57_cmdline_panel_is(const char *needle)
 {
