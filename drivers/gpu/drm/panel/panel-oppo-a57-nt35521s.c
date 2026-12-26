@@ -617,10 +617,14 @@ static int a57_nt35521s_prepare(struct drm_panel *panel)
 		 */
 		/* keep LCD bias: bootloader already enabled it; hold a reference so
 		 * regulator_late_cleanup does not kill it (ibb: disabling) */
+		ret = 0;
 		if (ctx->lab)
-			regulator_enable(ctx->lab);
-		if (ctx->ibb)
-			regulator_enable(ctx->ibb);
+			ret = regulator_enable(ctx->lab);
+		if (!ret && ctx->ibb)
+			ret = regulator_enable(ctx->ibb);
+		if (ret)
+			dev_warn(&ctx->dsi->dev,
+				 "bias enable failed: %d (adopting anyway)\n", ret);
 		ctx->splash_done = true;
 		ctx->bl_active = true;
 		ctx->prepared = true;
