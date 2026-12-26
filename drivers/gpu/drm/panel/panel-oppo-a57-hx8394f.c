@@ -47,11 +47,6 @@ struct oppo_panel_cmd {
 	bool dcs0;
 };
 
-/* 采纳 bootloader/lk2nd 已点亮的 live panel 状态，首次 prepare 不重发 reset/init */
-static bool cont_splash = true;
-module_param(cont_splash, bool, 0444);
-MODULE_PARM_DESC(cont_splash, "Adopt live bootloader panel state on first boot");
-
 struct oppo_panel {
 	struct drm_panel panel;
 	struct mipi_dsi_device *dsi;
@@ -62,7 +57,6 @@ struct oppo_panel {
 	struct gpio_desc *bklight_en;
 	struct gpio_desc *ldo_1p8;
 	bool prepared;
-	bool splash_adopted;
 };
 
 static inline struct oppo_panel *to_oppo_panel(struct drm_panel *panel)
@@ -267,18 +261,6 @@ static int a57_hx8394f_prepare(struct drm_panel *panel)
 
 	if (ctx->prepared)
 		return 0;
-
-	if (cont_splash && !ctx->splash_adopted) {
-		/* bootloader 已把 MDSS/DSI/panel 跑起来在刷 splash：
-		 * 跳过 reset 和 on-command，避免打断正在进行的 video 流
-		 * （实测打断会导致 dsi_cmds2buf_tx wait for video done timed out）。
-		 * 仅保持 GPIO 供电与背光使能，让 DRM 直接接管 live panel。
-		 */
-		ctx->splash_adopted = true;
-		ctx->prepared = true;
-		dev_info(&ctx->dsi->dev, "a57-hx8394f: adopting live bootloader panel (cont_splash)\n");
-		return 0;
-	}
 
 	ret = a57_hx8394f_power_on(ctx);
 	if (ret)
