@@ -123,7 +123,7 @@ static void a57_fb_write(struct console *con, const char *s, unsigned n)
 }
 
 static struct console a57_fb_console = {
-	.name		= "tty0",
+	.name		= "a57fb",
 	.write		= a57_fb_write,
 	.flags		= CON_PRINTBUFFER | CON_ANYTIME,
 	.index		= -1,
@@ -136,6 +136,21 @@ static int __init a57_fb_console_init(void)
 		pr_err("a57_fbcon: ioremap failed\n");
 		return -ENOMEM;
 	}
+	/* 启动自检：整屏填暗蓝再画 banner，确认显存可写 */
+	{
+		int y, x;
+		for (y = 0; y < A57_FB_HEIGHT; y++) {
+			u8 __iomem *p = (u8 __iomem *)a57_fb_base + y * A57_FB_STRIDE;
+			for (x = 0; x < A57_FB_WIDTH; x++) {
+				writeb(0x60, p);
+				writeb(0x10, p + 1);
+				writeb(0x00, p + 2);
+				p += A57_FB_BPP;
+			}
+		}
+	}
+	a57_fb_write(&a57_fb_console,
+		"OPPO A57 7.3 direct framebuffer console ready\n", 47);
 	register_console(&a57_fb_console);
 	pr_info("a57_fbcon: registered UEFI-style direct framebuffer console at 0x%llx\n",
 		A57_FB_PHYS);
