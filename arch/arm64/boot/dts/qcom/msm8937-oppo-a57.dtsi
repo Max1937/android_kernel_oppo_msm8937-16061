@@ -32,6 +32,8 @@
 
 #include <dt-bindings/arm/qcom,ids.h>
 #include <dt-bindings/gpio/gpio.h>
+#include <dt-bindings/interconnect/qcom,msm8937.h>
+#include <dt-bindings/interconnect/qcom,rpm-icc.h>
 #include <dt-bindings/input/linux-event-codes.h>
 #include <dt-bindings/interrupt-controller/irq.h>
 #include <dt-bindings/leds/common.h>
@@ -305,8 +307,39 @@
  * byte/pclk 两个 RCG 的 update_config() 会超时 —— 表现就是黑屏。
  * 这与 R9s 上踩过的坑完全一样（见 msm8953-oppo-common.dtsi 的长注释）。
  */
+/* A5-style: MSM8937 interconnect providers (missing in msm8937.dtsi) */
+&soc {
+	bimc: interconnect@400000 {
+		compatible = "qcom,msm8937-bimc";
+		reg = <0x00400000 0x5a000>;
+		#interconnect-cells = <2>;
+	};
+
+	pcnoc: interconnect@500000 {
+		compatible = "qcom,msm8937-pcnoc";
+		reg = <0x00500000 0x13080>;
+		#interconnect-cells = <2>;
+	};
+
+	snoc: interconnect@580000 {
+		compatible = "qcom,msm8937-snoc";
+		reg = <0x00580000 0x16080>;
+		#interconnect-cells = <2>;
+
+		snoc_mm: interconnect-snoc {
+			compatible = "qcom,msm8937-snoc-mm";
+			#interconnect-cells = <2>;
+		};
+	};
+};
+
 &mdss {
 	status = "okay";
+	interconnects = <&snoc_mm MAS_MDP RPM_ALWAYS_TAG
+			 &bimc SLV_EBI RPM_ALWAYS_TAG>,
+			<&bimc MAS_APPS_PROC RPM_ACTIVE_TAG
+			 &pcnoc SLV_DISP_SS_CFG RPM_ACTIVE_TAG>;
+	interconnect-names = "mdp0-mem", "cpu-cfg";
 };
 
 &mdp {
@@ -318,6 +351,21 @@
 
 	vdda-supply = <&pm8937_l2>;
 	vddio-supply = <&pm8937_l6>;
+};
+
+/* PMI8950 LAB/IBB LCD bias rails (A5-style explicit bias) */
+&lab {
+	regulator-min-microvolt = <5500000>;
+	regulator-max-microvolt = <5500000>;
+	qcom,soft-start-us = <2000>;
+	qcom,discharge-resistor-kohms = <20>;
+};
+
+&ibb {
+	regulator-min-microvolt = <5500000>;
+	regulator-max-microvolt = <5500000>;
+	qcom,soft-start-us = <2000>;
+	qcom,discharge-resistor-kohms = <20>;
 };
 
 /*
@@ -561,6 +609,21 @@
 /*
  * ---- 引脚 ---- */
 &tlmm {
+	/* 4.9 mdss_te_active / mdss_te_suspend: GPIO24 mdp_vsync */
+	mdss_te_active: mdss-te-active-state {
+		pins = "gpio24";
+		function = "mdp_vsync";
+		drive-strength = <2>;
+		bias-pull-down;
+	};
+
+	mdss_te_suspend: mdss-te-suspend-state {
+		pins = "gpio24";
+		function = "mdp_vsync";
+		drive-strength = <2>;
+		bias-pull-down;
+	};
+
 	/*
 	 * 保留引脚：只有 <0 4>（前四个 GPIO 被 bootloader/TZ 占着）。
 	 *
