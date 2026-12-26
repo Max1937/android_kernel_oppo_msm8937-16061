@@ -31,10 +31,16 @@
  * PMI8950 的 LAB/IBB 默认电压，和 4.9 一致。
  */
 &mdss_dsi0 {
+	pinctrl-names = "default", "sleep";
+	pinctrl-0 = <&mdss_te_active>;
+	pinctrl-1 = <&mdss_te_suspend>;
+
 	panel@0 {
 		compatible = "oppo,a57-hx8394f-video";
 		reg = <0>;
 
+		lab-supply = <&lab>;
+		ibb-supply = <&ibb>;
 		reset-gpios = <&tlmm 60 GPIO_ACTIVE_HIGH>;
 		enable-gpios = <&tlmm 48 GPIO_ACTIVE_HIGH>;
 		bklight-en-gpios = <&tlmm 63 GPIO_ACTIVE_HIGH>;
