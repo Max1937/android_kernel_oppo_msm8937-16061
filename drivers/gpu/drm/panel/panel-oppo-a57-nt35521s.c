@@ -788,7 +788,9 @@ static int a57_nt35521s_probe(struct mipi_dsi_device *dsi)
 
 	ctx->ldo_1p8 = devm_gpiod_get_optional(dev, "ldo-1p8", GPIOD_OUT_LOW);
 	if (IS_ERR(ctx->ldo_1p8))
-		return dev_err_probe(dev, PTR_ERR(ctx->ldo_1p8), "failed to get ldo-1p8 gpio\n");	ctx->splash_adopt = cont_splash && a57_cmdline_panel_is("nt35521s");
+		return dev_err_probe(dev, PTR_ERR(ctx->ldo_1p8), "failed to get ldo-1p8 gpio\n");
+
+	ctx->splash_adopt = cont_splash && a57_cmdline_panel_is("nt35521s");
 	if (ctx->splash_adopt)
 		dev_info(dev, "cmdline marks live bootloader splash; will adopt\n");
 	mutex_init(&ctx->bl_lock);
