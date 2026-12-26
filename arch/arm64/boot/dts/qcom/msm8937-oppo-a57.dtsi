@@ -862,13 +862,15 @@
 };
 
 /* 4.9 同款：关闭 vbmeta，禁用 vendor fstab，避免 Android init 找不到分区 */
-&firmware {
-	android {
-		/delete-node/ vbmeta;
-		fstab {
-			compatible = "android,fstab";
-			vendor {
-				status = "disabled";
+/ {
+	firmware {
+		android {
+			/delete-node/ vbmeta;
+			fstab {
+				compatible = "android,fstab";
+				vendor {
+					status = "disabled";
+				};
 			};
 		};
 	};
