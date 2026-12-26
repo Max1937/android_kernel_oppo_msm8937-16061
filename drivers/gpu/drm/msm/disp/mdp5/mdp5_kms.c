@@ -53,11 +53,23 @@ static int mdp5_hw_init(struct msm_kms *kms)
 	 * care.
 	 */
 
-	spin_lock_irqsave(&mdp5_kms->resource_lock, flags);
-	mdp5_write(mdp5_kms, REG_MDP5_DISP_INTF_SEL, 0);
-	spin_unlock_irqrestore(&mdp5_kms->resource_lock, flags);
+	/*
+	 * 4.19 同款 splash 无缝交接：bootloader 的视频流正在跑时，
+	 * 绝不能动 DISP_INTF_SEL / CTL_OP——清零会让 INTF 与 DSI 断开、
+	 * CTL 停止送帧，video 模式面板会立刻熄灭且不会自己恢复
+	 * （实测黑屏）。保持 bootloader 的配置，等首次 DRM commit
+	 * 重新编程 plane/LM/CTL/INTF 完成交接。
+	 */
+	if (strstr(saved_command_line, "mdss_mdp.panel=1:dsi:")) {
+		DRM_DEV_INFO(dev,
+			     "bootloader splash live: keep INTF/CTL config (4.19-style handoff)\n");
+	} else {
+		spin_lock_irqsave(&mdp5_kms->resource_lock, flags);
+		mdp5_write(mdp5_kms, REG_MDP5_DISP_INTF_SEL, 0);
+		spin_unlock_irqrestore(&mdp5_kms->resource_lock, flags);
 
-	mdp5_ctlm_hw_reset(mdp5_kms->ctlm);
+		mdp5_ctlm_hw_reset(mdp5_kms->ctlm);
+	}
 
 	pm_runtime_put_sync(dev);
 
