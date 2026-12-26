@@ -437,10 +437,10 @@ jobs:
                         "CONFIG_CMDLINE_EXTEND=y"; do
               grep -qxF "$pair" .config && echo "  OK   $pair" || { echo "  MISS $pair"; fail=1; }
             done
-            if grep -qxF 'CONFIG_FB_SIMPLE=y' .config || grep -qxF 'CONFIG_DRM_SIMPLEDRM=y' .config; then
+            if grep -qxF 'CONFIG_FB_SIMPLE=y' .config || grep -qxF 'CONFIG_DRM_SIMPLEDRM=y' .config || grep -qxF 'CONFIG_FB_A57_FBCON=y' .config; then
               echo "  OK   simplefb/simpledrm 上屏路线已启用"
             else
-              echo "  MISS 需要 CONFIG_FB_SIMPLE=y 或 CONFIG_DRM_SIMPLEDRM=y"; fail=1
+              echo "  MISS 需要 CONFIG_FB_SIMPLE=y / CONFIG_DRM_SIMPLEDRM=y / CONFIG_FB_A57_FBCON=y"; fail=1
             fi
             grep -qE '^# CONFIG_DRM_MSM is not set' .config \
               && echo "  OK   DRM_MSM 已关闭" || { echo "  MISS DRM_MSM 已关闭"; fail=1; }
