@@ -542,6 +542,17 @@ static int a57_nt35521s_power_on(struct oppo_panel *ctx)
 			goto err_vdd;
 	}
 
+	if (ctx->lab) {
+		ret = regulator_enable(ctx->lab);
+		if (ret)
+			goto err_vddio_lab;
+	}
+	if (ctx->ibb) {
+		ret = regulator_enable(ctx->ibb);
+		if (ret)
+			goto err_lab;
+	}
+
 	/* ENP (5 V) / ENN (backlight) / LDO 1.8 V, in the vendor order. */
 	gpiod_set_value_cansleep(ctx->ldo_1p8, 1);
 	gpiod_set_value_cansleep(ctx->enable, 1);
