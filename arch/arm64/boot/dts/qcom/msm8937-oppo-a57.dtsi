@@ -609,6 +609,8 @@
 /*
  * ---- 引脚 ---- */
 &tlmm {
+	gpio-reserved-ranges = <0 4>;
+
 	/* 4.9 mdss_te_active / mdss_te_suspend: GPIO24 mdp_vsync */
 	mdss_te_active: mdss-te-active-state {
 		pins = "gpio24";
@@ -625,7 +627,7 @@
 	};
 
 	/*
-	 * 保留引脚：只有 <0 4>（前四个 GPIO 被 bootloader/TZ 占着）。
+	 * 保留引脚说明：只有 <0 4>（前四个 GPIO 被 bootloader/TZ 占着）。
 	 *
 	 * mainline 的 msm8937-xiaomi-land.dts 还保留了 <20 4>，但那是
 	 * 那块板的取法 —— A57 的 devinfo 分压脚正是 gpio19/20/21/22，
@@ -633,7 +635,6 @@
 	 * 如果把它们划进 reserved 就会 request 失败、机型识别不出来。
 	 * 所以这里只保留 <0 4>。
 	 */
-	gpio-reserved-ranges = <0 4>;
 
 	/* 音量键：127/128，active low，内部上拉 */
 	gpio_key_active: gpio-key-active-state {
