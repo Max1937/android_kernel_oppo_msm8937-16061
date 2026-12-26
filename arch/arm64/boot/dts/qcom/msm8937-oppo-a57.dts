@@ -40,6 +40,11 @@
 		bklight-en-gpios = <&tlmm 63 GPIO_ACTIVE_HIGH>;
 		ldo-1p8-gpios = <&tlmm 62 GPIO_ACTIVE_HIGH>;
 
+		/* PMI8950 LCD bias rails: unreferenced ibb gets killed by
+		 * regulator_late_cleanup (ibb: disabling) and the panel fades */
+		lab-supply = <&lab>;
+		ibb-supply = <&ibb>;
+
 		port {
 			panel_in: endpoint {
 				remote-endpoint = <&mdss_dsi0_out>;
