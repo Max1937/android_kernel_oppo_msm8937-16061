@@ -530,9 +530,14 @@
 	a57_backlight: backlight {
 		compatible = "led-backlight";
 		leds = <&backlight_led>;
-		brightness-levels = <0 255>;
-		num-interpolated-steps = <255>;
-		default-brightness-level = <128>;
+		/*
+		 * led_bl 不做插值：levels 表的值就是传给 LED 的亮度
+		 * （LM3697 为 11-bit，0..2047），default-brightness-level
+		 * 是表的下标。之前 <0 255> 只有 2 项 → max=1，default 128
+		 * 被判 Invalid，亮度一直是 0（黑屏）。
+		 */
+		brightness-levels = <0 32 64 128 256 512 768 1024 1280 1536 1792 2047>;
+		default-brightness-level = <8>;
 	};
 };
 
