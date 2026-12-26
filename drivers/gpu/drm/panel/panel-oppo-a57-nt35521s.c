@@ -591,6 +591,11 @@ static void a57_nt35521s_power_off(struct oppo_panel *ctx)
 	gpiod_set_value_cansleep(ctx->enable, 0);
 	gpiod_set_value_cansleep(ctx->ldo_1p8, 0);
 
+	if (ctx->ibb)
+		regulator_disable(ctx->ibb);
+	if (ctx->lab)
+		regulator_disable(ctx->lab);
+
 	if (ctx->vddio)
 		regulator_disable(ctx->vddio);
 	if (ctx->vdd)
