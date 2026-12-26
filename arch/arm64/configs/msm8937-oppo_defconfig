@@ -2156,3 +2156,7 @@ CONFIG_DRM_ADRENO=y
 CONFIG_CMA=y
 CONFIG_DMA_CMA=y
 CONFIG_DMA_HEAP=y
+
+# 保住 bootloader 打开的 LCD 偏压轨与 MDSS 时钟（K40 6.18 同款）
+CONFIG_CMDLINE="initcall_blacklist=regulator_init_complete clk_ignore_unused pd_ignore_unused"
+CONFIG_CMDLINE_EXTEND=y
