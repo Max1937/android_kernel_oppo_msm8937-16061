@@ -32,6 +32,8 @@
 
 #include <dt-bindings/arm/qcom,ids.h>
 #include <dt-bindings/gpio/gpio.h>
+#include <dt-bindings/interconnect/qcom,msm8937.h>
+#include <dt-bindings/interconnect/qcom,rpm-icc.h>
 #include <dt-bindings/input/linux-event-codes.h>
 #include <dt-bindings/interrupt-controller/irq.h>
 #include <dt-bindings/leds/common.h>
@@ -274,8 +276,44 @@
  * byte/pclk 两个 RCG 的 update_config() 会超时 —— 表现就是黑屏。
  * 这与 R9s 上踩过的坑完全一样（见 msm8953-oppo-common.dtsi 的长注释）。
  */
+/*
+ * MSM8937 interconnect provider（7.3 的 msm_mdss.c 需要它来投 display 带宽）
+ * msm8937.dtsi 里没有 bimc/pcnoc/snoc 节点；compatible 与寄存器范围取
+ * drivers/interconnect/qcom/msm8937.c。
+ */
+&soc {
+	bimc: interconnect@400000 {
+		compatible = "qcom,msm8937-bimc";
+		reg = <0x00400000 0x5a000>;
+		#interconnect-cells = <2>;
+	};
+
+	pcnoc: interconnect@500000 {
+		compatible = "qcom,msm8937-pcnoc";
+		reg = <0x00500000 0x13080>;
+		#interconnect-cells = <2>;
+	};
+
+	snoc: interconnect@580000 {
+		compatible = "qcom,msm8937-snoc";
+		reg = <0x00580000 0x16080>;
+		#interconnect-cells = <2>;
+
+		snoc_mm: interconnect-snoc {
+			compatible = "qcom,msm8937-snoc-mm";
+			#interconnect-cells = <2>;
+		};
+	};
+};
+
 &mdss {
 	status = "okay";
+
+	interconnects = <&snoc_mm MAS_MDP RPM_ALWAYS_TAG
+			 &bimc SLV_EBI RPM_ALWAYS_TAG>,
+			<&bimc MAS_APPS_PROC RPM_ACTIVE_TAG
+			 &pcnoc SLV_DISP_SS_CFG RPM_ACTIVE_TAG>;
+	interconnect-names = "mdp0-mem", "cpu-cfg";
 };
 
 &mdp {
