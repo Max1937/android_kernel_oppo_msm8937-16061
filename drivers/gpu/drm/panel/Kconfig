@@ -1445,9 +1445,7 @@ config DRM_PANEL_OPPO_A57_HX8394F
 	  Say Y here if you want to enable support for the BOE HX8394F
 	  720x1280 video-mode panel found on OPPO A57 (16061 / MSM8940).
 	  Init and timing tables transcribed from the downstream vendor tree
-	  (arch/arm64/boot/dts/qcom/oppo-msm8937/ in the 4.9/4.19 branches).
-
-config DRM_PANEL_OPPO_A57_NT35521S
+	  (arch/arm64/boot/dts/qcom/oppo-msm8937/ in the 4.9/4.19 branches).config DRM_PANEL_OPPO_A57_NT35521S
 	tristate "OPPO A57 BOE NT35521S panel"
 	depends on OF
 	depends on DRM_MIPI_DSI
