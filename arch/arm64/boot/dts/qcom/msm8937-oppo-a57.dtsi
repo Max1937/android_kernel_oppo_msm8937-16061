@@ -72,6 +72,20 @@
 		#address-cells = <2>;
 		#size-cells = <2>;
 		ranges;
+
+		/*
+		 * K40 6.18 同款：bootloader 留下的连续显存，交给 DRM_SIMPLEDRM
+		 * 画内核日志。按 K40 的实测，这里不要写 clocks / power-domains，
+		 * 靠 cmdline 的 clk_ignore_unused / pd_ignore_unused 保住 MDSS 刷新。
+		 */
+		framebuffer@90001000 {
+			compatible = "simple-framebuffer";
+			reg = <0x0 0x90001000 0x0 (720 * 1280 * 3)>;
+			width = <720>;
+			height = <1280>;
+			stride = <(720 * 3)>;
+			format = "r8g8b8";
+		};
 	};
 
 	/*
