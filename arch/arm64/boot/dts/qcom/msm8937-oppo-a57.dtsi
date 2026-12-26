@@ -74,17 +74,34 @@
 		ranges;
 
 		/*
-		 * K40 6.18 同款：bootloader 留下的连续显存，交给 DRM_SIMPLEDRM
-		 * 画内核日志。按 K40 的实测，这里不要写 clocks / power-domains，
-		 * 靠 cmdline 的 clk_ignore_unused / pd_ignore_unused 保住 MDSS 刷新。
+		 * 诊断用：bootloader 留在 0x90001000 的连续 framebuffer。
+		 *
+		 * 与 R9s 的 msm8953-oppo-common.dtsi 完全同构 —— 只有
+		 * CONFIG_FB_SIMPLE=y 且 DRM_MSM 关闭时才会被 simplefb 绑成
+		 * fbcon（-diag/-screen 构建），把内核 printk 画在屏幕上。
+		 * 正常构建里 DRM 接管 MDSS，这个节点是惰性的。
+		 *
+		 * 720x1280x3 = 2764800 字节（0x2A3000），比 R9s 的 1080p 小。
 		 */
 		framebuffer@90001000 {
 			compatible = "simple-framebuffer";
 			reg = <0x0 0x90001000 0x0 (720 * 1280 * 3)>;
+
 			width = <720>;
 			height = <1280>;
 			stride = <(720 * 3)>;
 			format = "r8g8b8";
+
+			/* 数组顺序必须与下面的 clocks 一一对应。 */
+			power-domains = <&gcc MDSS_GDSC>;
+
+			clocks = <&gcc GCC_MDSS_AHB_CLK>,
+				 <&gcc GCC_MDSS_AXI_CLK>,
+				 <&gcc GCC_MDSS_VSYNC_CLK>,
+				 <&gcc GCC_MDSS_MDP_CLK>,
+				 <&gcc GCC_MDSS_BYTE0_CLK>,
+				 <&gcc GCC_MDSS_PCLK0_CLK>,
+				 <&gcc GCC_MDSS_ESC0_CLK>;
 		};
 	};
 
