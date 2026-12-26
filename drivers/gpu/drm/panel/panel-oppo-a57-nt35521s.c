@@ -47,6 +47,50 @@ struct oppo_panel_cmd {
 	bool dcs0;
 };
 
+#include <linux/module.h>
+#include <linux/moduleparam.h>
+#include <linux/string.h>
+#include <linux/mutex.h>
+
+/*
+ * 4.19 同款 cont_splash 接管闸门：bootloader/lk2nd 交出内核时已完成
+ * panel 上电、复位与初始化，cmdline 里的
+ *     mdss_mdp.panel=1:dsi:0:<面板名>:...
+ * 就是它的标记（4.19 用 module_param_string(panel, mdss_mdp_panel, ...)
+ * + of_find_node_by_name() 运行时选面板）。此时拉 reset / 重发
+ * on-command 会打断正在跑的 DSI video 流（实测表现为
+ * dsi_cmds2buf_tx wait for video done timed out）。
+ * 对应 4.19 mdss_dsi_panel_reset() 里
+ *     if (!pinfo->cont_splash_enabled)
+ * 的闸门；只在首次 prepare 生效，之后照常走完整流程。
+ */
+static bool cont_splash = true;
+module_param(cont_splash, bool, 0444);
+MODULE_PARM_DESC(cont_splash, "Adopt live bootloader panel state (mdss_mdp.panel cmdline)");
+
+extern const char *saved_command_line;
+
+static bool a57_cmdline_panel_is(const char *needle)
+{
+	const char *p = strstr(saved_command_line, "mdss_mdp.panel=");
+	size_t n = strlen(needle);
+	const char *name, *end, *i;
+
+	if (!p)
+		return false;
+	p += sizeof("mdss_mdp.panel=") - 1;
+	if (strncmp(p, "1:dsi:0:", 8) != 0)
+		return false;
+	name = p + 8;
+	end = strchr(name, ':');
+	if (!end)
+		end = name + strlen(name);
+	for (i = name; i + n <= end; i++)
+		if (strncmp(i, needle, n) == 0)
+			return true;
+	return false;
+}
+
 struct oppo_panel {
 	struct drm_panel panel;
 	struct mipi_dsi_device *dsi;
@@ -57,6 +101,11 @@ struct oppo_panel {
 	struct gpio_desc *bklight_en;
 	struct gpio_desc *ldo_1p8;
 	bool prepared;
+	bool splash_adopt;
+	bool splash_done;
+	/* A5 式背光保护：面板断电后停止向 DSI 发亮度命令 */
+	struct mutex bl_lock;
+	bool bl_active;
 };
 
 static inline struct oppo_panel *to_oppo_panel(struct drm_panel *panel)
@@ -538,6 +587,19 @@ static int a57_nt35521s_prepare(struct drm_panel *panel)
 	if (ctx->prepared)
 		return 0;
 
+	if (ctx->splash_adopt && !ctx->splash_done) {
+		/* bootloader/lk2nd 已把面板点亮在刷 splash：跳过复位和
+		 * 全部 on-command，让 DRM 直接接管 live 链路（4.19 同款）。
+		 * 仅首次启动生效；此后的 prepare/off 走完整流程。
+		 */
+		ctx->splash_done = true;
+		ctx->bl_active = true;
+		ctx->prepared = true;
+		dev_info(&ctx->dsi->dev,
+			 "adopting live bootloader panel (mdss_mdp.panel cmdline)\n");
+		return 0;
+	}
+
 	ret = a57_nt35521s_power_on(ctx);
 	if (ret)
 		return ret;
@@ -547,6 +609,7 @@ static int a57_nt35521s_prepare(struct drm_panel *panel)
 	if (ret)
 		goto err_power_off;
 
+	ctx->bl_active = true;
 	ctx->prepared = true;
 	return 0;
 
@@ -569,6 +632,7 @@ static int a57_nt35521s_unprepare(struct drm_panel *panel)
 		dev_err(&ctx->dsi->dev, "failed to send off sequence: %d\n", ret);
 
 	a57_nt35521s_power_off(ctx);
+	ctx->bl_active = false;
 	ctx->prepared = false;
 
 	return 0;
@@ -629,9 +693,18 @@ static const struct drm_panel_funcs a57_nt35521s_funcs = {
 static int a57_nt35521s_bl_update_status(struct backlight_device *bl)
 {
 	struct mipi_dsi_device *dsi = bl_get_data(bl);
+	struct oppo_panel *ctx = mipi_dsi_get_drvdata(dsi);
 	int ret;
 
-	ret = mipi_dsi_dcs_set_display_brightness(dsi, backlight_get_brightness(bl));
+	/* 面板未准备好（断电/未接管）时不得向 DSI 发亮度命令 */
+	mutex_lock(&ctx->bl_lock);
+	if (ctx->bl_active)
+		ret = mipi_dsi_dcs_set_display_brightness(
+				dsi, backlight_get_brightness(bl));
+	else
+		ret = 0;
+	mutex_unlock(&ctx->bl_lock);
+
 	if (ret < 0)
 		return ret;
 
@@ -716,7 +789,11 @@ static int a57_nt35521s_probe(struct mipi_dsi_device *dsi)
 
 	ctx->ldo_1p8 = devm_gpiod_get_optional(dev, "ldo-1p8", GPIOD_OUT_LOW);
 	if (IS_ERR(ctx->ldo_1p8))
-		return dev_err_probe(dev, PTR_ERR(ctx->ldo_1p8), "failed to get ldo-1p8 gpio\n");
+		return dev_err_probe(dev, PTR_ERR(ctx->ldo_1p8), "failed to get ldo-1p8 gpio\n");	ctx->splash_adopt = cont_splash && a57_cmdline_panel_is("nt35521s");
+	if (ctx->splash_adopt)
+		dev_info(dev, "cmdline marks live bootloader splash; will adopt\n");
+	mutex_init(&ctx->bl_lock);
+
 
 	dsi->lanes = 4;
 	dsi->format = MIPI_DSI_FMT_RGB888;
