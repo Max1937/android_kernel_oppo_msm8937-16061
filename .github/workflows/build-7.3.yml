@@ -77,7 +77,7 @@ jobs:
       # 内核编译有 ~3000 个目标文件，全量约 30 分钟。
       # 打开 ccache 后，只重编改动的文件，通常能压到 5~10 分钟。
       CCACHE_COMPRESS: '1'
-      CCACHE_COMPRESSLEVEL: '6'
+      CCACHE_COMPRESSLEVEL: '5'
       # 源码路径在 runner 上是固定的，但为保险仍放开目录名参与哈希
       CCACHE_NOHASHDIR: '1'
       # 时间宏不参与哈希：KBUILD_BUILD_TIMESTAMP 每次都变，不放开会全部 miss
