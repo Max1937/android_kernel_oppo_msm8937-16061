@@ -572,6 +572,12 @@ static int a57_nt35521s_power_on(struct oppo_panel *ctx)
 
 	return 0;
 
+err_lab:
+	if (ctx->lab)
+		regulator_disable(ctx->lab);
+err_vddio_lab:
+	if (ctx->vddio)
+		regulator_disable(ctx->vddio);
 err_vdd:
 	if (ctx->vdd)
 		regulator_disable(ctx->vdd);
