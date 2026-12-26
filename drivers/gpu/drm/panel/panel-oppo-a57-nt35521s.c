@@ -797,6 +797,19 @@ static int a57_nt35521s_probe(struct mipi_dsi_device *dsi)
 		dev_info(dev, "cmdline marks live bootloader splash; will adopt\n");
 	mutex_init(&ctx->bl_lock);
 
+	ctx->lab = devm_regulator_get_optional(dev, "lab");
+	if (IS_ERR(ctx->lab)) {
+		if (PTR_ERR(ctx->lab) != -ENODEV)
+			return dev_err_probe(dev, PTR_ERR(ctx->lab), "failed to get lab\n");
+		ctx->lab = NULL;
+	}
+	ctx->ibb = devm_regulator_get_optional(dev, "ibb");
+	if (IS_ERR(ctx->ibb)) {
+		if (PTR_ERR(ctx->ibb) != -ENODEV)
+			return dev_err_probe(dev, PTR_ERR(ctx->ibb), "failed to get ibb\n");
+		ctx->ibb = NULL;
+	}
+
 
 	dsi->lanes = 4;
 	dsi->format = MIPI_DSI_FMT_RGB888;
